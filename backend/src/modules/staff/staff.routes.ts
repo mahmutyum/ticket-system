@@ -5,13 +5,15 @@ import { Prisma, StaffRole } from '../../generated/prisma/client.js';
 import bcrypt from 'bcrypt';
 import { createAuditLog } from '../../middleware/audit.js';
 import { invalidateAccessTokens } from '../../plugins/auth.js';
-import { strongPassword } from '../../utils/validation.js';
+import { emailSchema, strongPassword } from '../../utils/validation.js';
 import { commonErrorResponses, errorResponseSchema, successResponseSchema } from '../../utils/api-schema.js';
 import { t } from '../../i18n/index.js';
 import { approveSsoLink, LINK_APPROVAL_TTL_SECONDS } from '../../services/sso/link-approval.js';
 
 const staffCreateSchema = z.object({
-  email: z.string().email(),
+  // Küçük harfe çevrilir: SSO ve giriş e-postayı küçük harfle arar; 'Ali@x.com'
+  // olarak açılan hesap SSO'da bulunamıyor, JIT ikinci bir hesap açıyordu.
+  email: emailSchema,
   fullName: z.string().min(1),
   password: strongPassword,
   role: z.nativeEnum(StaffRole),

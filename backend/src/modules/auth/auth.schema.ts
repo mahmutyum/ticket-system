@@ -1,9 +1,11 @@
 import { z } from 'zod';
-import { strongPassword } from '../../utils/validation.js';
+import { emailSchema, strongPassword } from '../../utils/validation.js';
 import { StaffRole } from '../../generated/prisma/client.js';
 
 export const staffLoginSchema = z.object({
-  email: z.string().email('Geçerli bir email adresi girin'),
+  // Küçük harf: hesaplar küçük harfle saklanır; kilit sayacı da büyük/küçük harf
+  // varyasyonlarıyla bölünemez.
+  email: emailSchema,
   password: z.string().min(1, 'Şifre gerekli'),
 });
 
