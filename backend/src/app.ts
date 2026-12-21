@@ -136,9 +136,17 @@ export async function buildApp() {
     secret: config.JWT_SECRET,
   });
 
+  // Tüm yükleme uçları tek dosya alır (request.file()). Yalnızca fileSize sınırlıyken
+  // bir istek binlerce parça / alan / başlık taşıyabiliyor ve busboy bunları
+  // ayrıştırmak için CPU ve bellek harcıyordu (kimliksiz public ek ucu dahil).
   await app.register(multipart, {
     limits: {
       fileSize: config.MAX_FILE_SIZE,
+      files: 1,
+      fields: 10,
+      fieldSize: 64 * 1024,
+      parts: 12,
+      headerPairs: 50,
     },
   });
 
