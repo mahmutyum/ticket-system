@@ -154,7 +154,7 @@ services:
       - backup
 
   redis:
-    image: redis:7-alpine
+    image: redis:8-alpine
     command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:?REDIS_PASSWORD is required}
     # Healthcheck parolayı komut satırı yerine REDISCLI_AUTH env'ine yazar
     # (docker inspect'te parola görünmez); `$$` compose interpolasyonundan kaçar.
