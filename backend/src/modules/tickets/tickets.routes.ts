@@ -222,6 +222,16 @@ const staffTicketUpdateResponseSchema = staffTicketBaseSchema.extend({
   assignedTo: z.object({ id: z.string(), fullName: z.string() }).nullable(),
 });
 
+/** Kimliksiz talep oluşturmada alıcı başına saatlik bildirim sınırları. */
+const INTAKE_MAIL_PER_HOUR = 10;
+const INTAKE_SMS_PER_HOUR = 3;
+
+async function overRecipientLimit(redis: { incr(key: string): Promise<number>; expire(key: string, s: number): Promise<number> }, key: string, max: number): Promise<boolean> {
+  const count = await redis.incr(key);
+  if (count === 1) await redis.expire(key, 3600);
+  return count > max;
+}
+
 export const ticketRoutes: FastifyPluginAsyncZod = async (app) => {
   // PUBLIC: Create ticket
   app.post('/', {
@@ -282,6 +292,19 @@ export const ticketRoutes: FastifyPluginAsyncZod = async (app) => {
       });
     }
 
+    // Alıcı başına sınır. Talep oluşturma kimliksizdir ve allowedDomains boşsa her
+    // adres kabul edilir: IP başına rate limit, dağıtık bir saldırganın sistemi
+    // (şirketin DKIM'li alan adı ve ücretli SMS gateway'i ile) rastgele adres ve
+    // numaralara toplu e-posta/SMS göndermek için kullanmasını engellemiyordu.
+    const recipients = [body.email, ...(body.ccEmails ?? [])].map((e) => e.toLowerCase());
+    for (const recipient of new Set(recipients)) {
+      if (await overRecipientLimit(app.redis, `intake:mail:${recipient}`, INTAKE_MAIL_PER_HOUR)) {
+        return reply.status(429).send({ success: false, error: t(request, 'tickets.recipient_rate_limited') });
+      }
+    }
+    const phoneKey = body.phone ? body.phone.replace(/[^\d+]/g, '') : '';
+    const suppressSms = phoneKey ? await overRecipientLimit(app.redis, `intake:sms:${phoneKey}`, INTAKE_SMS_PER_HOUR) : false;
+
     // Lokasyon / kategori / özel alanlar bu şirkete ait ve etkin olmalı; özel alan
     // değerleri (zorunluluk, tür, select seçenekleri) sunucuda doğrulanır.
     const refs = await validateRequesterTicketRefs(app.prisma, body);
@@ -294,7 +317,7 @@ export const ticketRoutes: FastifyPluginAsyncZod = async (app) => {
     }
 
     // Kullanıcı kaydı, SLA, bildirimler ve SSE — e-posta kanalıyla ortak.
-    const ticket = await createRequesterTicket(app.prisma, { ...body, customFields: refs.customFields, source: 'portal' }, {
+    const ticket = await createRequesterTicket(app.prisma, { ...body, customFields: refs.customFields, source: 'portal', suppressSms }, {
       queueEmail, queueSms, broadcastStaff: broadcastToStaff,
     });
 

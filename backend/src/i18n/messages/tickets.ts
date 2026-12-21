@@ -1,6 +1,7 @@
 export const ticketsMessages = {
   tr: {
     'tickets.company_not_found': 'Şirket bulunamadı',
+    'tickets.recipient_rate_limited': 'Bu e-posta adresi için kısa sürede çok fazla talep oluşturuldu. Lütfen daha sonra tekrar deneyin.',
     'tickets.invalid_location': 'Seçilen lokasyon bu şirkete ait değil ya da kullanımda değil.',
     'tickets.invalid_category': 'Seçilen kategori bu şirkete ait değil ya da kullanımda değil.',
     'tickets.invalid_custom_field': 'Geçersiz özel alan.',
@@ -37,6 +38,7 @@ export const ticketsMessages = {
   } as Record<string, string>,
   en: {
     'tickets.company_not_found': 'Company not found',
+    'tickets.recipient_rate_limited': 'Too many requests were created for this email address in a short time. Please try again later.',
     'tickets.invalid_location': 'The selected location does not belong to this company or is not in use.',
     'tickets.invalid_category': 'The selected category does not belong to this company or is not in use.',
     'tickets.invalid_custom_field': 'Invalid custom field.',

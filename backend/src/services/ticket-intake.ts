@@ -42,6 +42,8 @@ export interface NewRequesterTicket {
   source?: 'portal' | 'email';
   /** Talep sahibi tarafında bilgilendirilecek ek adresler (CC). Çağıran domain kuralını uygular. */
   ccEmails?: string[];
+  /** true: oluşturma SMS'i gönderilmez (alıcı başına sınır aşıldı). */
+  suppressSms?: boolean;
 }
 
 export const trackingUrlFor = (accessToken: string) => `${config.CANONICAL_URL}/ticket/${accessToken}`;
@@ -223,7 +225,7 @@ export async function createRequesterTicket(prisma: PrismaClient, input: NewRequ
     companyId: input.companyId,
   });
 
-  if (input.phone) {
+  if (input.phone && !input.suppressSms) {
     await deps.queueSms({
       to: input.phone,
       templateSlug: 'ticket_created',

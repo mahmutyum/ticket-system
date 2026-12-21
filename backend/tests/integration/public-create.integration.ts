@@ -102,4 +102,14 @@ describe('portal talebi — referans doğrulaması', () => {
     expect(user.fullName).toBe('Gerçek Kişi');
     expect(user.phone).toBe('05550000001');
   });
+
+  it('aynı alıcıya saatte en fazla 10 talep bildirimi — sonrası 429', async () => {
+    // IP başına route limiti (10/dk) bu testte araya girmesin: sayaç doğrudan sınıra getirilir.
+    const email = mail('flood');
+    await app.redis.set(`intake:mail:${email.toLowerCase()}`, '10', 'EX', 3600);
+    const res = await create({ ...base, email });
+    expect(res.statusCode).toBe(429);
+    expect(res.json().error).toContain('e-posta adresi');
+    expect(await prisma.ticket.count({ where: { createdByEmail: email } })).toBe(0);
+  });
 });
