@@ -58,10 +58,15 @@ afterAll(async () => {
   rmSync(tmp, { recursive: true, force: true });
 });
 
+/** Son /start'ın bıraktığı tarayıcı bağlama çerezi; postAcs bunu gönderir. */
+let browserCookie = '';
+
 /** /start'ın ürettiği AuthnRequest'in ID'si (InResponseTo için). */
 async function startRequestId(): Promise<string> {
   const start = await app.inject({ method: 'GET', url: `/auth/sso/${slug}/start` });
   expect(start.statusCode).toBe(302);
+  const set = start.headers['set-cookie'];
+  browserCookie = (Array.isArray(set) ? set : [set]).find((c) => c?.startsWith('sso_binding='))!.split(';')[0];
   const samlRequest = new URL(start.headers.location as string).searchParams.get('SAMLRequest')!;
   const xml = inflateRawSync(Buffer.from(samlRequest, 'base64')).toString();
   return /ID="([^"]+)"/.exec(xml)![1];
@@ -100,9 +105,9 @@ function signedResponse(inResponseTo: string, groups: string[]): string {
   return Buffer.from(response).toString('base64');
 }
 
-const postAcs = (samlResponse: string) => app.inject({
+const postAcs = (samlResponse: string, cookie = browserCookie) => app.inject({
   method: 'POST', url: `/auth/sso/${slug}/acs`,
-  headers: { 'content-type': 'application/x-www-form-urlencoded' },
+  headers: { 'content-type': 'application/x-www-form-urlencoded', ...(cookie ? { cookie } : {}) },
   payload: new URLSearchParams({ SAMLResponse: samlResponse, RelayState: 'x' }).toString(),
 });
 
@@ -124,6 +129,16 @@ describe('SAML SSO — uçtan uca', () => {
     // Aynı yanıt yeniden oynatılamaz (InResponseTo tek kullanımlık).
     const replay = await postAcs(response);
     expect(replay.headers.location).toContain('sso_error=');
+  });
+
+  it('login CSRF: imzalı yanıt akışı başlatan tarayıcı dışında kabul edilmez', async () => {
+    const attackerResponse = signedResponse(await startRequestId(), ['IT']);
+    const attackerCookie = browserCookie;
+    await startRequestId(); // kurbanın kendi (başka) akışı
+    expect((await postAcs(attackerResponse, '')).headers.location).toContain('sso_error=invalid_state');
+    expect((await postAcs(attackerResponse, browserCookie)).headers.location).toContain('sso_error=provider_rejected');
+    // Saldırganın kendi tarayıcısında hâlâ geçerli (bağlama yalnızca tarayıcıyı ayırt eder).
+    expect((await postAcs(attackerResponse, attackerCookie)).headers.location).toBe('http://localhost:1111/staff/login?sso=ok');
   });
 
   it('istenmemiş (InResponseTo bilinmeyen) yanıt reddedilir', async () => {

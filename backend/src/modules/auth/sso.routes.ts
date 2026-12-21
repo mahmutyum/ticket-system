@@ -2,6 +2,7 @@ import { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { nanoid } from 'nanoid';
+import { createHash } from 'node:crypto';
 import { IdentityProviderType, Prisma, type IdentityProvider } from '../../generated/prisma/client.js';
 import { config } from '../../config/index.js';
 import { createAuditLog } from '../../middleware/audit.js';
@@ -47,6 +48,43 @@ import { issueSession } from './session.js';
 const slugParams = z.object({ slug: z.string().regex(/^[a-z0-9-]{2,40}$/) });
 const idParams = z.object({ id: z.string().min(1).max(128) });
 const STATE_TTL = 10 * 60;
+
+/**
+ * Tarayıcı bağlama çerezi (login CSRF'e karşı).
+ *
+ * `state` / SAML InResponseTo yalnızca sunucuda tek kullanımlıktı ama akışı
+ * BAŞLATAN tarayıcıya bağlı değildi: saldırgan kendi hesabıyla akışı başlatıp
+ * IdP'den dönen callback bağlantısını (ya da imzalı SAML yanıtını otomatik
+ * gönderilen bir formla) kurbana açtırarak kurbanın tarayıcısında SALDIRGANIN
+ * oturumunu açabiliyordu — kurban sonrasında yazdığı her şeyi (kasa kayıtları,
+ * notlar) saldırganın hesabına yazar.
+ *
+ * Artık /start rastgele bir değeri httpOnly çerezde bırakır; Redis anahtarı bu
+ * değerin özetini içerir. Geri dönüşte çerez yoksa/farklıysa anahtar bulunmaz.
+ * SAML ACS'ye IdP'den çapraz siteli POST gelir: çerez üretimde SameSite=None.
+ */
+const BINDING_COOKIE = 'sso_binding';
+const bindingTag = (value: string) => createHash('sha256').update(value).digest('hex').slice(0, 32);
+
+function setBrowserBinding(reply: FastifyReply, crossSitePost: boolean): string {
+  const value = nanoid(32);
+  const production = config.NODE_ENV === 'production';
+  reply.setCookie(BINDING_COOKIE, value, {
+    httpOnly: true,
+    secure: production,
+    sameSite: crossSitePost && production ? 'none' : 'lax',
+    path: '/',
+    maxAge: STATE_TTL,
+  });
+  return bindingTag(value);
+}
+
+/** Çerezi okur ve siler (tek kullanımlık). Yoksa ya da biçimi bozuksa null. */
+function consumeBrowserBinding(request: FastifyRequest, reply: FastifyReply): string | null {
+  const value = request.cookies?.[BINDING_COOKIE];
+  reply.clearCookie(BINDING_COOKIE, { path: '/' });
+  return value && /^[A-Za-z0-9_-]{32}$/.test(value) ? bindingTag(value) : null;
+}
 
 const baseUrl = () => `${config.CANONICAL_URL}/api/auth/sso`;
 export const ssoUrls = (slug: string) => ({
@@ -181,11 +219,15 @@ export const ssoRoutes: FastifyPluginAsyncZod = async (app) => {
         await assertIntegrationHost(new URL(cfg.issuer).hostname, config.ALLOW_PRIVATE_INTEGRATION_HOSTS);
         const oidcConfig = await oidcConfiguration(`${provider.id}:${provider.updatedAt.getTime()}`, cfg, decrypt(provider.secretEnc ?? ''));
         const { url, checks } = await oidcAuthorizationUrl(oidcConfig, cfg, urls.redirectUri);
-        await app.redis.set(`sso:oidc:${checks.state}`, JSON.stringify({ providerId: provider.id, checks }), 'EX', STATE_TTL);
+        const binding = setBrowserBinding(reply, false);
+        await app.redis.set(`sso:oidc:${binding}:${checks.state}`, JSON.stringify({ providerId: provider.id, checks }), 'EX', STATE_TTL);
         return reply.redirect(url);
       }
       const cfg = parseProviderConfig(IdentityProviderType.saml, provider.config);
-      const saml = samlClient(cfg, urls.metadataUrl, urls.acsUrl, redisSamlCache(app.redis, `sso:saml:${provider.id}:`));
+      // InResponseTo önbelleğinin anahtarı tarayıcı bağlamasını içerir: yanıt
+      // yalnızca isteği başlatan tarayıcıdan gelirse eşleşir.
+      const binding = setBrowserBinding(reply, true);
+      const saml = samlClient(cfg, urls.metadataUrl, urls.acsUrl, redisSamlCache(app.redis, `sso:saml:${provider.id}:${binding}:`));
       return reply.redirect(await saml.getAuthorizeUrlAsync(nanoid(16), undefined, {}));
     } catch (err) {
       request.log.warn({ err, provider: provider.slug }, 'SSO start failed');
@@ -199,9 +241,9 @@ export const ssoRoutes: FastifyPluginAsyncZod = async (app) => {
     config: { rateLimit: { max: 30, timeWindow: '1 minute' } },
   }, async (request, reply) => {
     const query = request.query as Record<string, string | undefined>;
-    const key = `sso:oidc:${query.state ?? ''}`;
-    const stored = query.state ? await app.redis.get(key) : null;
-    await app.redis.del(key);
+    const binding = consumeBrowserBinding(request, reply);
+    const key = `sso:oidc:${binding ?? 'none'}:${query.state ?? ''}`;
+    const stored = query.state && binding ? await app.redis.getdel(key) : null;
     const provider = await activeProvider(request.params.slug, IdentityProviderType.oidc);
     if (!stored || !provider) return reply.redirect(loginPage('sso_error=invalid_state'));
     const { providerId, checks } = JSON.parse(stored) as { providerId: string; checks: OidcChecks };
@@ -227,11 +269,13 @@ export const ssoRoutes: FastifyPluginAsyncZod = async (app) => {
     config: { rateLimit: { max: 30, timeWindow: '1 minute' } },
   }, async (request, reply) => {
     const provider = await activeProvider(request.params.slug, IdentityProviderType.saml);
+    const binding = consumeBrowserBinding(request, reply);
     if (!provider) return reply.redirect(loginPage('sso_error=unknown_provider'));
+    if (!binding) return reply.redirect(loginPage('sso_error=invalid_state'), 303);
     try {
       const cfg = parseProviderConfig(IdentityProviderType.saml, provider.config);
       const urls = ssoUrls(provider.slug);
-      const saml = samlClient(cfg, urls.metadataUrl, urls.acsUrl, redisSamlCache(app.redis, `sso:saml:${provider.id}:`));
+      const saml = samlClient(cfg, urls.metadataUrl, urls.acsUrl, redisSamlCache(app.redis, `sso:saml:${provider.id}:${binding}:`));
       const { profile } = await saml.validatePostResponseAsync(request.body as Record<string, string>);
       if (!profile) return reply.redirect(loginPage('sso_error=provider_rejected'));
       const result = await completeLogin(request, reply, provider, samlIdentity(profile, cfg), cfg.allowedDomains);

@@ -43,6 +43,14 @@ afterAll(async () => {
   await idp.stop();
 });
 
+/** /start'ın bıraktığı tarayıcı bağlama çerezi (`name=value`). */
+function bindingCookie(res: { headers: Record<string, unknown> }): string {
+  const set = res.headers['set-cookie'];
+  const cookie = (Array.isArray(set) ? set : [set]).find((c): c is string => typeof c === 'string' && c.startsWith('sso_binding='));
+  expect(cookie).toBeDefined();
+  return cookie!.split(';')[0];
+}
+
 async function ssoLogin(): Promise<{ location: string; cookie?: string }> {
   const start = await app.inject({ method: 'GET', url: `/auth/sso/${slug}/start` });
   expect(start.statusCode, start.body).toBe(302);
@@ -50,7 +58,7 @@ async function ssoLogin(): Promise<{ location: string; cookie?: string }> {
   const authorize = await fetch(start.headers.location as string, { redirect: 'manual' });
   const back = new URL(authorize.headers.get('location')!);
   expect(back.pathname).toBe(`/api/auth/sso/${slug}/callback`);
-  const callback = await app.inject({ method: 'GET', url: `/auth/sso/${slug}/callback${back.search}` });
+  const callback = await app.inject({ method: 'GET', url: `/auth/sso/${slug}/callback${back.search}`, headers: { cookie: bindingCookie(start) } });
   const setCookie = callback.headers['set-cookie'];
   const cookie = (Array.isArray(setCookie) ? setCookie : [setCookie]).find(c => c?.startsWith('refresh_token='));
   return { location: callback.headers.location as string, cookie: cookie?.split(';')[0] };
@@ -88,9 +96,24 @@ describe('OIDC SSO — uçtan uca', () => {
   it('state yeniden kullanılamaz', async () => {
     const start = await app.inject({ method: 'GET', url: `/auth/sso/${slug}/start` });
     const back = new URL((await fetch(start.headers.location as string, { redirect: 'manual' })).headers.get('location')!);
-    await app.inject({ method: 'GET', url: `/auth/sso/${slug}/callback${back.search}` });
-    const replay = await app.inject({ method: 'GET', url: `/auth/sso/${slug}/callback${back.search}` });
+    const headers = { cookie: bindingCookie(start) };
+    await app.inject({ method: 'GET', url: `/auth/sso/${slug}/callback${back.search}`, headers });
+    const replay = await app.inject({ method: 'GET', url: `/auth/sso/${slug}/callback${back.search}`, headers });
     expect(replay.headers.location).toContain('sso_error=invalid_state');
+  });
+
+  it('login CSRF: geri dönüş bağlantısı akışı başlatan tarayıcı dışında geçersiz', async () => {
+    // Saldırgan akışı kendi tarayıcısında başlatır, callback bağlantısını kurbana açtırır.
+    const attackerStart = await app.inject({ method: 'GET', url: `/auth/sso/${slug}/start` });
+    const back = new URL((await fetch(attackerStart.headers.location as string, { redirect: 'manual' })).headers.get('location')!);
+    const victimStart = await app.inject({ method: 'GET', url: `/auth/sso/${slug}/start` });
+
+    const noCookie = await app.inject({ method: 'GET', url: `/auth/sso/${slug}/callback${back.search}` });
+    expect(noCookie.headers.location).toContain('sso_error=invalid_state');
+    const otherBrowser = await app.inject({ method: 'GET', url: `/auth/sso/${slug}/callback${back.search}`, headers: { cookie: bindingCookie(victimStart) } });
+    expect(otherBrowser.headers.location).toContain('sso_error=invalid_state');
+    const refresh = [otherBrowser, noCookie].flatMap((r) => [r.headers['set-cookie']].flat()).filter((c) => String(c).startsWith('refresh_token=') && !String(c).startsWith('refresh_token=;'));
+    expect(refresh).toHaveLength(0);
   });
 
   it('eşlenen gruptan çıkarılan kullanıcı giremez', async () => {
