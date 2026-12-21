@@ -334,7 +334,8 @@ on the login screen.
   paste the IdP's signing certificate. Unsigned and unsolicited (IdP-initiated) responses are
   rejected.
 - **LDAP/AD:** the user is searched with a service account and then a bind is performed with the
-  user's own password. `ldaps://` is recommended (or `ldap://` + StartTLS).
+  user's own password. `ldaps://` is recommended (or `ldap://` + StartTLS); in production a plain
+  `ldap://` without StartTLS is rejected, because passwords would cross the network in clear text.
 - **Group → role mapping:** when defined, the role is determined from the groups at every sign-in
   (highest role when multiple match); a user who matches no group cannot sign in — someone
   removed from the group in the directory loses access. When **group → company mapping** is

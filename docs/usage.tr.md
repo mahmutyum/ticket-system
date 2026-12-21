@@ -321,7 +321,8 @@ aktif sağlayıcı için bir düğme görünür.
   IdP imza sertifikasını yapıştırın. İmzasız ve istenmemiş (IdP-initiated) yanıtlar
   reddedilir.
 - **LDAP/AD:** servis hesabıyla kullanıcı aranır, ardından kullanıcının kendi parolasıyla
-  bind edilir. `ldaps://` önerilir (ya da `ldap://` + StartTLS).
+  bind edilir. `ldaps://` önerilir (ya da `ldap://` + StartTLS); production'da StartTLS'siz düz
+  `ldap://` reddedilir, çünkü parolalar ağda açık metin gider.
 - **Grup → rol eşlemesi:** tanımlıysa rol her girişte gruplardan belirlenir (birden çok
   eşleşmede en yüksek rol); hiçbir grubu tutmayan kullanıcı giremez — dizinde gruptan
   çıkarılan kişi erişimini kaybeder. **Grup → şirket eşlemesi** tanımlıysa şirket

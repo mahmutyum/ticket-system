@@ -50,7 +50,13 @@ export const ldapConfigSchema = z.object({
   nameAttribute: z.string().max(100).default('displayName'),
   groupsAttribute: z.string().max(100).default('memberOf'),
   allowedDomains: domainList,
-});
+}).refine(
+  // Düz ldap:// + StartTLS yok = servis hesabı parolası VE her kullanıcının dizin
+  // parolası ağda açık metin. OIDC'deki http:// kuralıyla aynı: production'da reddedilir
+  // (kayıtta ve her girişte — eski kayıtlı yapılandırma da çalışmaz).
+  (cfg) => process.env.NODE_ENV !== 'production' || cfg.startTls || /^ldaps:\/\//i.test(cfg.url),
+  { message: 'ldap:// için StartTLS zorunlu (ya da ldaps:// kullanın)', path: ['startTls'] },
+);
 
 export type OidcConfig = z.infer<typeof oidcConfigSchema>;
 export type SamlConfig = z.infer<typeof samlConfigSchema>;
