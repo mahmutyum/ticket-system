@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { findPlaceholderSecrets } from './placeholders.js';
 
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
@@ -148,6 +149,16 @@ function loadConfig(): AppConfig {
   if (!result.success) {
     console.error('Invalid environment variables:', result.error.format());
     process.exit(1);
+  }
+  if (result.data.NODE_ENV === 'production') {
+    const placeholders = findPlaceholderSecrets(result.data);
+    if (placeholders.length) {
+      console.error(
+        `Production'da yer tutucu (placeholder) sırlarla açılış reddedildi: ${placeholders.join(', ')}. ` +
+          'Bu değerler public .env.example dosyasındadır; `openssl rand -hex 32` ile yenilerini üretin.',
+      );
+      process.exit(1);
+    }
   }
   const origins = result.data.APP_URL
     .split(',')
