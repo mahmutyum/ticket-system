@@ -8,6 +8,7 @@ import { invalidateAccessTokens } from '../../plugins/auth.js';
 import { emailSchema, strongPassword } from '../../utils/validation.js';
 import { commonErrorResponses, errorResponseSchema, successResponseSchema } from '../../utils/api-schema.js';
 import { t } from '../../i18n/index.js';
+import { getStaffCompanyScope, isCompanyInScope } from '../../utils/staff-scope.js';
 import { approveSsoLink, LINK_APPROVAL_TTL_SECONDS } from '../../services/sso/link-approval.js';
 
 const staffCreateSchema = z.object({
@@ -85,8 +86,27 @@ export const staffRoutes: FastifyPluginAsyncZod = async (app) => {
     },
   }, async (request, reply) => {
     const { companyId } = request.query;
+    const staffUser = request.staffUser!;
+
+    // Liste de şirket kapsamına tabidir: eskiden her personel, kapsamı dışındaki
+    // şirketlerin personelini (e-posta, telefon, atandığı şirketler) ve kapsamı
+    // dışındaki bir companyId için listeyi görebiliyordu. Admin olmayan biri
+    // kendisini, admin'leri ve kapsamındaki şirketlere atanmış personeli görür.
+    const scope = await getStaffCompanyScope(app.prisma, staffUser.id, staffUser.role);
+    if (companyId && !isCompanyInScope(scope, companyId)) {
+      return reply.send({ success: true, data: [] });
+    }
 
     const where: Prisma.StaffWhereInput = {};
+    if (scope !== null) {
+      where.AND = [{
+        OR: [
+          { id: staffUser.id },
+          { role: StaffRole.admin },
+          { assignedCompanies: { some: { companyId: { in: scope } } } },
+        ],
+      }];
+    }
     if (companyId) {
       // Bu şirkete erişebilen personel: o şirkete atanmış olanlar VEYA admin
       // (rolü gereği sınırsız).
