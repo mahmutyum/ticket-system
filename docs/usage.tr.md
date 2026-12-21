@@ -334,7 +334,8 @@ aktif sağlayıcı için bir düğme görünür.
   hesabı ayırır (oturumlarını kapatır), böylece başka bir sağlayıcıya bağlanabilir.
 - **Yerel parola girişini kapat:** personel yalnızca SSO ile girer; **admin hesapları acil
   durum için yerel girişi korur** (giriş ekranındaki "Yönetici girişi" bağlantısı). SSO
-  girişlerinde ikinci faktör (MFA) kimlik sağlayıcıda uygulanır.
+  girişlerinde (OIDC/SAML) ikinci faktör (MFA) kimlik sağlayıcıda uygulanır; LDAP yalnızca
+  parolayı doğruladığı için MFA'sı açık hesaptan dizin girişinden sonra da TOTP kodu istenir.
 - Kurum içi IdP / dizin sunucuları için `.env`'de `ALLOW_PRIVATE_INTEGRATION_HOSTS=true`
   gerekir (varsayılan olarak iç ağ adreslerine bağlantı engellidir).
 

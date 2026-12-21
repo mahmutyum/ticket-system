@@ -346,7 +346,9 @@ on the login screen.
   (and closes its sessions) so it can be linked to another provider.
 - **Disable local password sign-in:** staff sign in only via SSO; **admin accounts keep local
   sign-in for emergencies** (the "Yönetici girişi" (Administrator login) link on the login
-  screen). The second factor (MFA) for SSO sign-ins is enforced at the identity provider.
+  screen). The second factor (MFA) for OIDC/SAML sign-ins is enforced at the identity provider;
+  LDAP only checks the password, so an account with MFA enabled is asked for its TOTP code after
+  the directory sign-in as well.
 - On-premise IdP / directory servers require `ALLOW_PRIVATE_INTEGRATION_HOSTS=true` in `.env`
   (connections to internal network addresses are blocked by default).
 

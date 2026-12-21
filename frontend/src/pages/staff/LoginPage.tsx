@@ -89,6 +89,9 @@ export default function LoginPage() {
           ? await axios.post('/api/auth/staff/mfa/verify-login', { challenge: mfaChallenge, code: mfaCode })
           : await axios.post('/api/auth/staff/login', { email, password });
       if (res.data.data.mfaRequired) {
+        // LDAP girişinde de MFA'lı hesap TOTP ister; ikinci adım yerel girişle
+        // aynı uca (/staff/mfa/verify-login) gider — LDAP modundan çıkılır.
+        setLdap(null);
         setMfaChallenge(res.data.data.challenge);
         toast.success(t('auth.mfaPrompt'));
         return;

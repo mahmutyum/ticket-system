@@ -26,6 +26,7 @@ import {
 } from '../../services/sso/protocols.js';
 import { resolveSsoStaff, type SsoIdentity } from '../../services/sso/resolve.js';
 import { consumeSsoLinkApproval } from '../../services/sso/link-approval.js';
+import { createMfaChallenge, isMfaLocked } from './mfa.js';
 import { getAuthSettings } from '../../services/system-settings.js';
 import { commonErrorResponses, errorResponseSchema, successResponseSchema } from '../../utils/api-schema.js';
 import { decrypt, encrypt } from '../../utils/crypto.js';
@@ -105,7 +106,14 @@ export const ssoRoutes: FastifyPluginAsyncZod = async (app) => {
   const loginPage = (query: string) => `${config.CANONICAL_URL}/staff/login?${query}`;
 
   /** Kimliği hesaba çözer, oturumu açar ve denetim kaydı yazar. */
-  async function completeLogin(request: FastifyRequest, reply: FastifyReply, provider: IdentityProvider, identity: SsoIdentity, allowedDomains: string[]) {
+  async function completeLogin(
+    request: FastifyRequest,
+    reply: FastifyReply,
+    provider: IdentityProvider,
+    identity: SsoIdentity,
+    allowedDomains: string[],
+    opts: { requireLocalMfa?: boolean } = {},
+  ) {
     const result = await resolveSsoStaff(app.prisma, provider, identity, allowedDomains, {
       consumeLinkApproval: (staffId) => consumeSsoLinkApproval(app.redis, staffId),
     });
@@ -118,11 +126,19 @@ export const ssoRoutes: FastifyPluginAsyncZod = async (app) => {
       return { error: result.error };
     }
     if (result.roleChanged) await invalidateAccessTokens(app.redis, result.staff.id);
+    // LDAP yalnızca parola doğrular — ikinci faktör IdP'de değil. MFA'sı açık
+    // hesap için yerel girişle aynı TOTP adımı istenir (eskiden dizin parolası
+    // tek başına yetiyordu). OIDC/SAML'de MFA IdP'de uygulanır.
+    const mfaPending = Boolean(opts.requireLocalMfa && result.staff.mfaEnabled && result.staff.mfaSecretEnc);
     await createAuditLog({
       entityType: 'auth', entityId: result.staff.id, action: 'sso_login',
-      changes: { provider: provider.slug, role: result.staff.role, roleChanged: result.roleChanged },
+      changes: { provider: provider.slug, role: result.staff.role, roleChanged: result.roleChanged, mfaPending },
       performedBy: result.staff.email, ipAddress: ip(request),
     });
+    if (mfaPending) {
+      if (await isMfaLocked(app.redis, result.staff.id)) return { error: 'mfa_locked' as const };
+      return { data: { mfaRequired: true as const, challenge: await createMfaChallenge(app.redis, result.staff.id) } };
+    }
     return { data: await issueSession(app, reply, result.staff) };
   }
 
@@ -265,8 +281,9 @@ export const ssoRoutes: FastifyPluginAsyncZod = async (app) => {
       // Kullanıcı yok / parola yanlış ayrımı yapılmaz (sayım oracle'ı olmasın).
       return reply.status(401).send({ success: false, error: t(request, 'auth.invalid_credentials') });
     }
-    const result = await completeLogin(request, reply, provider, identity, cfg.allowedDomains);
+    const result = await completeLogin(request, reply, provider, identity, cfg.allowedDomains, { requireLocalMfa: true });
     if ('error' in result) {
+      if (result.error === 'mfa_locked') return reply.status(429).send({ success: false, error: t(request, 'auth.account_locked') });
       return reply.status(403).send({ success: false, error: t(request, `auth.sso_${result.error}`) });
     }
     reply.send({ success: true, data: result.data });

@@ -117,4 +117,24 @@ describe('LDAP girişi', () => {
     const res = await app.inject({ method: 'POST', url: '/auth/sso/ad/login', payload: { username: 'ayse', password: 'x' } });
     expect(res.statusCode).toBe(404);
   });
+
+  it('MFA açık hesapta LDAP parolası tek başına oturum AÇMAZ; TOTP challenge döner', async () => {
+    const { app, prisma } = makeApp({ providers: [ldapProvider] });
+    const linked = {
+      id: 's1', email: 'ayse@firma.com', role: 'it_staff', isActive: true, mfaEnabled: true, mfaSecretEnc: encrypt('JBSWY3DPEHPK3PXP'),
+      identityProviderId: 'l1', externalSubject: 'cn=ayse',
+    };
+    Object.assign(prisma, {
+      staff: { findUnique: vi.fn(async () => linked) },
+      $transaction: async (fn: (tx: unknown) => unknown) => fn({ staff: { update: async () => linked } }),
+    });
+    const set = vi.fn(async () => 'OK');
+    (app as any).redis.set = set;
+    ldapAuthenticate.mockResolvedValueOnce({ subject: 'cn=ayse', email: 'ayse@firma.com', name: 'Ayşe', groups: [], emailVerified: false });
+    const res = await app.inject({ method: 'POST', url: '/auth/sso/ad/login', payload: { username: 'ayse', password: 'x' } });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json().data).toMatchObject({ mfaRequired: true });
+    expect(res.json().data).not.toHaveProperty('accessToken');
+    expect(set).toHaveBeenCalledWith(expect.stringMatching(/^mfa:challenge:/), 's1', 'EX', expect.any(Number));
+  });
 });
