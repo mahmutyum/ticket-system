@@ -11,6 +11,12 @@ import { t } from '../../i18n/index.js';
 import { addRequesterReply, replyTicketSelect } from '../../services/ticket-intake.js';
 import { TicketStatus } from '../../config/constants.js';
 
+/** Talep sahibine gösterilmeyen geçmiş kayıtları (iç operasyon / başka taleplerin bilgisi). */
+export const PUBLIC_HIDDEN_HISTORY_ACTIONS = [
+  'internal_note_added', 'watcher_added', 'watcher_removed', 'parent_set', 'parent_removed', 'child_added',
+  'merged_from', 'auto_close_reminder', 'status_from_parent', 'asset_linked', 'asset_unlinked',
+];
+
 /** Talep sahibinin bir talebe yükleyebileceği dosya sayısı ve toplam boyutu. */
 const PUBLIC_ATTACHMENT_MAX_FILES = 20;
 const PUBLIC_ATTACHMENT_MAX_BYTES = 100 * 1024 * 1024;
@@ -159,10 +165,12 @@ export const publicRoutes: FastifyPluginAsyncZod = async (app) => {
         //
         // İlişki/izleyici kayıtları da iç operasyondur (diğer ticket numaraları,
         // izleyici adresleri); yalnızca "başka talebe birleştirildi" gösterilir.
+        // 'status_from_parent' üst talebin numarasını (başka bir kişinin talebi),
+        // 'asset_*' envanter etiketini taşır — ikisi de talep sahibine gösterilmez.
         history: {
           where: {
             NOT: [
-              { action: { in: ['internal_note_added', 'watcher_added', 'watcher_removed', 'parent_set', 'parent_removed', 'child_added', 'merged_from', 'auto_close_reminder'] } },
+              { action: { in: PUBLIC_HIDDEN_HISTORY_ACTIONS } },
               { action: { startsWith: 'sla_' } },
             ],
           },

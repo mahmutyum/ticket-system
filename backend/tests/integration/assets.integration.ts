@@ -63,5 +63,10 @@ describe('varlıklar — gerçek veritabanı', () => {
     expect(detail.json().data.tickets).toEqual([expect.objectContaining({ id: ticket.id })]);
     const ticketDetail = await app.inject({ method: 'GET', url: `/tickets/${ticket.id}`, headers: auth });
     expect(ticketDetail.json().data.asset).toMatchObject({ tag: `${prefix}-1` });
+
+    // Talep sahibinin sayfası envanter etiketini (asset_linked geçmişi) göstermez.
+    const publicView = await app.inject({ method: 'GET', url: `/public/ticket/${created.json().data.accessToken}` });
+    expect(publicView.statusCode).toBe(200);
+    expect(publicView.body).not.toContain(`${prefix}-1`);
   });
 });
