@@ -25,7 +25,8 @@ beforeAll(async () => {
   const token = (await app.inject({ method: 'POST', url: '/auth/staff/login', payload: { email: 'admin@company.com', password: 'admin123' } })).json().data.accessToken;
   adminAuth = { authorization: `Bearer ${token}` };
 
-  const company = await prisma.company.findFirstOrThrow({ where: { isActive: true } });
+  // Kendi kategorisi olan şirket, deterministik sırayla (fiziksel satır sırası güncellemelerle değişir).
+  const company = await prisma.company.findFirstOrThrow({ where: { isActive: true, categories: { some: {} } }, orderBy: { name: 'asc' } });
   const location = await prisma.location.findFirstOrThrow({ where: { companyId: company.id } });
   const category = await prisma.category.findFirstOrThrow({ where: { companyId: company.id } });
   // allowedDomains kısıtı: test e-postası şirketin izinli domain'inden üretilir.

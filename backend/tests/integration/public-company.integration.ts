@@ -7,15 +7,29 @@ import type { PrismaClient } from '../../src/generated/prisma/client.js';
 let app: FastifyInstance;
 let prisma: PrismaClient;
 let companyId: string;
+let inactiveId: string;
 
 beforeAll(async () => {
   app = await (await import('../../src/app.js')).buildApp();
   await app.ready();
   prisma = (await import('../../src/db.js')).prisma;
-  companyId = (await prisma.company.findFirstOrThrow({ where: { isActive: true } })).id;
+  // Paralel dosyalar "ilk etkin şirket"i kullanır: etkin şirket listesi
+  // DEĞİŞTİRİLMEZ. Etkin şirket salt okunur, pasif senaryo için baştan pasif
+  // bir şirket oluşturulur.
+  const seeded = await prisma.company.findFirstOrThrow({ where: { isActive: true, categories: { some: {} } }, orderBy: { name: 'asc' }, select: { id: true, groupType: true } });
+  companyId = seeded.id;
+  const inactive = await prisma.company.create({
+    data: {
+      name: `Pasif Test ${Date.now()}`, groupType: seeded.groupType, isActive: false,
+      locations: { create: { name: 'Merkez' } },
+    },
+  });
+  inactiveId = inactive.id;
 });
 
 afterAll(async () => {
+  await prisma.location.deleteMany({ where: { companyId: inactiveId } });
+  await prisma.company.delete({ where: { id: inactiveId } });
   await app.close();
 });
 
@@ -24,6 +38,7 @@ describe('public şirket uçları', () => {
     const res = await app.inject({ method: 'GET', url: `/companies/${companyId}` });
     expect(res.statusCode).toBe(200);
     const data = res.json().data;
+    expect(data.categories.length).toBeGreaterThan(0);
     expect(data).not.toHaveProperty('notificationEmail');
     expect(data).not.toHaveProperty('settings');
     expect(data.categories.every((c: object) => !('autoAssignTo' in c))).toBe(true);
@@ -32,14 +47,9 @@ describe('public şirket uçları', () => {
   });
 
   it('pasif şirket detayı 404, alt listeleri boş', async () => {
-    await prisma.company.update({ where: { id: companyId }, data: { isActive: false } });
-    try {
-      expect((await app.inject({ method: 'GET', url: `/companies/${companyId}` })).statusCode).toBe(404);
-      for (const sub of ['locations', 'categories', 'custom-fields']) {
-        expect((await app.inject({ method: 'GET', url: `/companies/${companyId}/${sub}` })).json().data).toEqual([]);
-      }
-    } finally {
-      await prisma.company.update({ where: { id: companyId }, data: { isActive: true } });
+    expect((await app.inject({ method: 'GET', url: `/companies/${inactiveId}` })).statusCode).toBe(404);
+    for (const sub of ['locations', 'categories', 'custom-fields']) {
+      expect((await app.inject({ method: 'GET', url: `/companies/${inactiveId}/${sub}` })).json().data).toEqual([]);
     }
   });
 

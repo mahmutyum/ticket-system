@@ -26,7 +26,8 @@ beforeAll(async () => {
   prisma = (await import('../../src/db.js')).prisma;
   emailQueue = new Queue('email', { connection: (await import('../../src/jobs/queue.js')).redisConnection });
 
-  const company = await prisma.company.findFirstOrThrow({ where: { isActive: true } });
+  // Kendi kategorisi olan şirket, deterministik sırayla (fiziksel satır sırası güncellemelerle değişir).
+  const company = await prisma.company.findFirstOrThrow({ where: { isActive: true, categories: { some: {} } }, orderBy: { name: 'asc' } });
   companyId = company.id;
   const location = await prisma.location.findFirstOrThrow({ where: { companyId } });
   locationId = location.id;

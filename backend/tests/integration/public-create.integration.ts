@@ -85,12 +85,14 @@ describe('portal talebi — referans doğrulaması', () => {
   });
 
   it('pasif şirkete talep açılamaz', async () => {
-    await prisma.company.update({ where: { id: companyId }, data: { isActive: false } });
+    // Seed şirketi pasife ALINMAZ: paralel dosyalar "ilk etkin şirket"i kullanır.
+    const seeded = await prisma.company.findUniqueOrThrow({ where: { id: companyId }, select: { groupType: true } });
+    const inactive = await prisma.company.create({ data: { name: `Pasif Talep ${Date.now()}`, groupType: seeded.groupType, isActive: false } });
     try {
-      const res = await create({ ...base, email: mail('inactive') });
+      const res = await create({ ...base, companyId: inactive.id, email: mail('inactive') });
       expect(res.statusCode).toBe(404);
     } finally {
-      await prisma.company.update({ where: { id: companyId }, data: { isActive: true } });
+      await prisma.company.delete({ where: { id: inactive.id } });
     }
   });
 

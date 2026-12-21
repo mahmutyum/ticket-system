@@ -39,7 +39,8 @@ beforeAll(async () => {
   await prisma.companyHoliday.deleteMany({ where: { companyId } });
   await prisma.company.update({ where: { id: companyId }, data: { slaSettings: Prisma.DbNull } });
   const domains = (category.company!.allowedDomains as string[]) ?? [];
-  const email = `sla-it@${domains[0] ?? 'example.com'}`;
+  // Benzersiz adres: alıcı başına saatlik talep sınırı tekrar koşularda dolmasın.
+  const email = `sla-it-${Date.now()}@${domains[0] ?? 'example.com'}`;
 
   const created = await app.inject({
     method: 'POST', url: '/tickets',
