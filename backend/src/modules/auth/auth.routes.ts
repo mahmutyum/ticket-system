@@ -1,7 +1,7 @@
 import { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import bcrypt from 'bcrypt';
 import type Redis from 'ioredis';
-import { staffLoginSchema, emailLookupSchema, refreshTokenSchema, changePasswordSchema, mfaVerifySchema, mfaEnableSchema, disableMfaSchema, loginResponseSchema, refreshResponseSchema, sessionsResponseSchema, revokedSessionsResponseSchema, mfaSetupResponseSchema, lookupResponseSchema, updateLocaleSchema } from './auth.schema.js';
+import { staffLoginSchema, refreshTokenSchema, changePasswordSchema, mfaVerifySchema, mfaEnableSchema, disableMfaSchema, loginResponseSchema, refreshResponseSchema, sessionsResponseSchema, revokedSessionsResponseSchema, mfaSetupResponseSchema, updateLocaleSchema } from './auth.schema.js';
 import { commonErrorResponses, errorResponseSchema, successResponseSchema } from '../../utils/api-schema.js';
 import {
   generateTokens,
@@ -482,45 +482,7 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
     reply.send({ success: true });
   });
 
-  /**
-   * Kullanıcı bilgisi sorgulama — KİMLİK DOĞRULAMASI GEREKİR.
-   *
-   * Önceden kimliksizdi ve herhangi bir e-posta için `{id, email, fullName,
-   * companyId}` döndürüyordu: bir e-posta sayım + PII oracle'ı. `ad.soyad@firma.com`
-   * sözlüğüyle kimin nerede çalıştığı toplanabiliyor, ticket numaraları da sıralı
-   * olduğu için `/public/track` ile zincirlenip accessToken hasadına kadar
-   * gidiyordu.
-   *
-   * NOT: Bu uç, public ticket formundaki "önceki bilgilerini getir" kolaylığını
-   * besliyordu ve o özellik bilinçli olarak KALDIRILDI — talep eden adını bir kez
-   * yazar. Kimliği doğrulanmamış bir çağırana başkasının PII'sini döndürmenin
-   * güvenli bir yolu yok.
-   */
-  app.post('/lookup', {
-    preValidation: [app.authenticate],
-    schema: {
-      body: emailLookupSchema,
-      tags: ['Auth'],
-      summary: 'E-posta için kullanıcı bilgisini getirir',
-      response: { 200: lookupResponseSchema, ...commonErrorResponses },
-    },
-    config: { rateLimit: { max: 30, timeWindow: '5 minutes' } },
-  }, async (request, reply) => {
-    const body = request.body;
-
-    const user = await app.prisma.user.findUnique({
-      where: { email: body.email },
-      select: {
-        id: true,
-        email: true,
-        fullName: true,
-        companyId: true,
-      },
-    });
-
-    reply.send({
-      success: true,
-      data: user,
-    });
-  });
+  // POST /auth/lookup KALDIRILDI: hiçbir istemci kullanmıyordu ve kimliği doğrulanmış
+  // HER personele, şirket kapsamına bakmadan herhangi bir talep sahibinin adını ve
+  // şirketini döndüren bir e-posta sayım/PII uç noktasıydı.
 };

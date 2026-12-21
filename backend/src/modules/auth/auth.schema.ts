@@ -9,10 +9,6 @@ export const staffLoginSchema = z.object({
   password: z.string().min(1, 'Şifre gerekli'),
 });
 
-export const emailLookupSchema = z.object({
-  email: z.string().email('Geçerli bir email adresi girin'),
-});
-
 // Refresh token normalde httpOnly cookie'den okunur; frontend gövdeye `{}` gönderir.
 // Alan zorunlu olduğunda `{}` doğrulamada 400 alıyordu → sayfa yenilemede oturum geri
 // yüklenemiyor ve 401 sonrası otomatik yenileme çalışmıyordu.
@@ -104,12 +100,3 @@ export const mfaSetupResponseSchema = z.object({
   data: z.object({ secret: z.string(), uri: z.string() }),
 });
 
-export const lookupResponseSchema = z.object({
-  success: z.literal(true),
-  data: z.object({
-    id: z.string(),
-    email: z.string().email(),
-    fullName: z.string(),
-    companyId: z.string().nullable(),
-  }).nullable(),
-});
