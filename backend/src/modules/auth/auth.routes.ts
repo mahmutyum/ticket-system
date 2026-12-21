@@ -11,12 +11,20 @@ import {
 } from '../../plugins/auth.js';
 import { config } from '../../config/index.js';
 import { createAuditLog } from '../../middleware/audit.js';
-import { nanoid } from 'nanoid';
 import { decrypt, encrypt } from '../../utils/crypto.js';
 import { generateTotpSecret, totpUri, verifyTotp } from '../../utils/totp.js';
 import { t } from '../../i18n/index.js';
 import { issueSession, REFRESH_TTL_SECONDS } from './session.js';
 import { getAuthSettings } from '../../services/system-settings.js';
+import {
+  clearMfaFailures,
+  consumeMfaChallenge,
+  createMfaChallenge,
+  isMfaLocked,
+  readMfaChallenge,
+  recordMfaFailure,
+  verifyAndConsumeTotp,
+} from './mfa.js';
 
 
 /**
@@ -30,7 +38,6 @@ import { getAuthSettings } from '../../services/system-settings.js';
 const MAX_FAILED_LOGINS = 5;
 const LOCKOUT_SECONDS = 15 * 60;
 const failKey = (email: string) => `login:fail:${email}`;
-const mfaChallengeKey = (challenge: string) => `mfa:challenge:${challenge}`;
 const mfaSetupKey = (staffId: string) => `mfa:setup:${staffId}`;
 
 async function sessionKeys(redis: Redis, staffId: string): Promise<string[]> {
@@ -124,8 +131,10 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
     }
 
     if (staff.mfaEnabled && staff.mfaSecretEnc) {
-      const challenge = nanoid(32);
-      await app.redis.set(mfaChallengeKey(challenge), staff.id, 'EX', 5 * 60);
+      if (await isMfaLocked(app.redis, staff.id)) {
+        return reply.status(429).send({ success: false, error: t(request, 'auth.account_locked') });
+      }
+      const challenge = await createMfaChallenge(app.redis, staff.id);
       return reply.send({ success: true, data: { mfaRequired: true, challenge } });
     }
 
@@ -142,13 +151,35 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
     config: { rateLimit: { max: 10, timeWindow: '5 minutes' } },
   }, async (request, reply) => {
     const body = request.body;
-    const staffId = await app.redis.get(mfaChallengeKey(body.challenge));
+    const ip = (request.headers['x-real-ip'] as string) || request.ip;
+    const staffId = await readMfaChallenge(app.redis, body.challenge);
     if (!staffId) return reply.status(401).send({ success: false, error: t(request, 'auth.mfa_challenge_invalid') });
-    const staff = await app.prisma.staff.findUnique({ where: { id: staffId } });
-    if (!staff?.isActive || !staff.mfaEnabled || !staff.mfaSecretEnc || !verifyTotp(decrypt(staff.mfaSecretEnc), body.code)) {
-      return reply.status(401).send({ success: false, error: t(request, 'auth.mfa_code_invalid') });
+    if (await isMfaLocked(app.redis, staffId)) {
+      await consumeMfaChallenge(app.redis, body.challenge);
+      return reply.status(429).send({ success: false, error: t(request, 'auth.account_locked') });
     }
-    await app.redis.del(mfaChallengeKey(body.challenge));
+    const staff = await app.prisma.staff.findUnique({ where: { id: staffId } });
+    const valid = Boolean(
+      staff?.isActive && staff.mfaEnabled && staff.mfaSecretEnc &&
+      (await verifyAndConsumeTotp(app.redis, staff.id, staff.mfaSecretEnc, body.code)),
+    );
+    if (!staff || !valid) {
+      const { locked, accountFailures } = await recordMfaFailure(app.redis, body.challenge, staffId);
+      await createAuditLog({
+        entityType: 'auth',
+        entityId: staffId,
+        action: 'mfa_failed',
+        changes: { attempt: accountFailures, locked },
+        performedBy: staff?.email ?? staffId,
+        ipAddress: ip,
+      });
+      return reply.status(locked ? 429 : 401).send({
+        success: false,
+        error: t(request, locked ? 'auth.account_locked' : 'auth.mfa_code_invalid'),
+      });
+    }
+    await consumeMfaChallenge(app.redis, body.challenge);
+    await clearMfaFailures(app.redis, staff.id);
     reply.send({ success: true, data: await issueSession(app, reply, staff) });
   });
 

@@ -1,0 +1,39 @@
+/**
+ * Testler için minimal bellek-içi Redis taklidi (get/set NX EX/incr/expire/del).
+ * TTL'ler yalnızca kaydedilir, süre ilerlemez. Metotlar sınıf alanıdır (ok
+ * fonksiyonu): `buildTestApp` stub'ı yayarak (`...redis`) kopyalar ve prototip
+ * metotları yayılmaz.
+ */
+export class FakeRedis {
+  store = new Map<string, string>();
+  ttl = new Map<string, number>();
+
+  get = async (key: string) => {
+    return this.store.get(key) ?? null;
+  };
+
+  set = async (key: string, value: string, ...args: Array<string | number>) => {
+    if (args.includes('NX') && this.store.has(key)) return null;
+    this.store.set(key, String(value));
+    const ex = args.indexOf('EX');
+    if (ex >= 0) this.ttl.set(key, Number(args[ex + 1]));
+    return 'OK';
+  };
+
+  incr = async (key: string) => {
+    const next = Number(this.store.get(key) ?? 0) + 1;
+    this.store.set(key, String(next));
+    return next;
+  };
+
+  expire = async (key: string, seconds: number) => {
+    this.ttl.set(key, seconds);
+    return 1;
+  };
+
+  del = async (...keys: string[]) => {
+    let n = 0;
+    for (const k of keys) if (this.store.delete(k)) n++;
+    return n;
+  };
+}
