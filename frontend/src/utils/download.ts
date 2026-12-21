@@ -12,7 +12,15 @@ import api from '../api/client';
  * ekler, çünkü ellerinde Bearer token yoktur.
  */
 export async function downloadAttachment(id: string, fileName: string): Promise<void> {
-  const res = await api.get(`/attachments/${id}`, { responseType: 'blob' });
+  await downloadAuthenticated(`/attachments/${id}`, fileName);
+}
+
+/**
+ * Bearer gerektiren herhangi bir dosya ucunu indirir (ör. rapor CSV'si).
+ * `window.open`/`<a href>` Authorization header'ı gönderemez ve 401 alır.
+ */
+export async function downloadAuthenticated(path: string, fileName: string): Promise<void> {
+  const res = await api.get(path, { responseType: 'blob' });
 
   const url = URL.createObjectURL(res.data as Blob);
   try {

@@ -11,6 +11,8 @@ import {
   LineChart, Line,
 } from 'recharts';
 import api from '../../api/client';
+import toast from 'react-hot-toast';
+import { downloadAuthenticated } from '../../utils/download';
 import { qk } from '../../api/query-keys';
 import type { Category, Company, DashboardStats, Staff } from '../../types';
 import ReportFiltersPanel from './reports/ReportFilters';
@@ -84,8 +86,14 @@ export default function ReportsPage() {
     enabled: tab === 'sla',
   });
 
-  const handleExport = () => {
-    window.open(`/api/reports/export/csv?${baseQS}`, '_blank');
+  // Rapor ucu Bearer ister: window.open header gönderemediği için her zaman 401
+  // alıyordu. Dosya axios ile çekilip blob olarak indirilir.
+  const handleExport = async () => {
+    try {
+      await downloadAuthenticated(`/reports/export/csv?${baseQS}`, `ticket-rapor-${new Date().toISOString().split('T')[0]}.csv`);
+    } catch {
+      toast.error(t('common.error'));
+    }
   };
 
   const summary = useMemo(() => {
