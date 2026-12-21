@@ -251,6 +251,9 @@ değiştirilebilir.
     "Google ile bağlan").
   - **Eşleştirme:** konudaki ticket numarası (`TKT-YYYY-NNNNN`) **ve** gönderen = talep
     sahibi **ve** aynı şirket. Başka biri numarayı yazsa da not ekleyemez.
+  - **Gönderen doğrulaması:** alıcı sunucunun DMARC/SPF denetimini başarısız bildirdiği
+    (`Authentication-Results`) ileti hiç işlenmez; sahte `From:` ile başkasının talebine yanıt
+    eklenemez. `INBOUND_MAIL_REQUIRE_AUTH=true` doğrulama bilgisi hiç olmayan iletiyi de atar.
   - **Eşleşmeyen e-postalar:** ayar açıksa varsayılan kategori/lokasyonla yeni talep
     açılır (şirketin izinli domain kısıtı geçerlidir). Kapanmış talebe gelen yanıt, önceki
     numaraya atıf yapan yeni talep olur; çözülmüş talebe gelen yanıt talebi yeniden açar.

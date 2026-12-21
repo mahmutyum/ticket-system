@@ -262,6 +262,10 @@ shortcuts (e.g. "Süresi Geçen" (Overdue)). Status can be changed directly from
     category/location (the company's allowed-domain restriction applies). A reply to a closed
     ticket becomes a new ticket referencing the previous number; a reply to a resolved ticket
     reopens it.
+  - **Sender authentication:** a message whose receiving server reports a failed DMARC/SPF check
+    (`Authentication-Results`) is never processed, so a forged `From:` cannot add a reply to
+    someone else's ticket. Set `INBOUND_MAIL_REQUIRE_AUTH=true` to also drop messages with no
+    authentication result at all.
   - **Safeguards:** auto-replies / newsletters / delivery reports, the mailbox's own address and
     more than 30 messages per sender per hour are not processed. Each message is processed once;
     the outcome of the last 20 messages (reply added / ticket opened / skipped + reason) is

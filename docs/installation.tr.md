@@ -134,6 +134,7 @@ panelden yönetirsin — kod değişikliği gerekmez.
 | `METRICS_TOKEN` | — (kapalı) | En az 24 karakter; tanımlıysa `/metrics` Bearer ile açılır (v1.1) |
 | `ENABLE_API_DOCS` | `true` | İnternete açık kurulumlarda `false` yapın (v1.1) |
 | `ALLOW_PRIVATE_INTEGRATION_HOSTS` | `false` | `true`: kurum içi SMTP/IMAP/LDAP/OIDC/webhook hedeflerine izin (v1.1) |
+| `INBOUND_MAIL_REQUIRE_AUTH` | `false` | `Authentication-Results`'ı açıkça başarısız (DMARC/SPF) gelen e-posta her zaman atılır; `true` doğrulama bilgisi hiç olmayanı da atar (M365/Gmail bu başlığı her zaman ekler) |
 | `BACKUP_TZ` `BACKUP_CRON` `BACKUP_VERIFY_CRON` | `UTC` · `0 3 * * *` · `0 5 * * 0` | Yedekleme ve restore provası varsayılanları — ilk açılışta DB'ye yazılır, panel tercihi önceliklidir (v1.2) |
 | `BACKUP_RETENTION_DAILY/WEEKLY/MONTHLY` | `7` / `4` / `6` | Yedek hedefi bazlı GFS saklama adetleri (v1.2) |
 | `BACKUP_ENCRYPTION_RECIPIENT` | — | age açık anahtarı; **uzak hedef varsa zorunlu** — arşiv yüklenmeden şifrelenir (v1.2) |

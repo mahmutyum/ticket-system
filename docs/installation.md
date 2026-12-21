@@ -135,6 +135,7 @@ manage these variables from the panel — no code change required.
 | `METRICS_TOKEN` | — (disabled) | At least 24 characters; when set, `/metrics` opens with Bearer auth (v1.1) |
 | `ENABLE_API_DOCS` | `true` | Set to `false` on internet-facing installs (v1.1) |
 | `ALLOW_PRIVATE_INTEGRATION_HOSTS` | `false` | `true`: allow internal SMTP/IMAP/LDAP/OIDC/webhook targets (v1.1) |
+| `INBOUND_MAIL_REQUIRE_AUTH` | `false` | Inbound email whose `Authentication-Results` explicitly fails (DMARC/SPF) is always dropped; `true` also drops mail without any authentication result (M365/Gmail always add it) |
 | `BACKUP_TZ` `BACKUP_CRON` `BACKUP_VERIFY_CRON` | `UTC` · `0 3 * * *` · `0 5 * * 0` | Backup and restore-rehearsal defaults — written to the DB on first boot, admin panel preference takes precedence (v1.2) |
 | `BACKUP_RETENTION_DAILY/WEEKLY/MONTHLY` | `7` / `4` / `6` | GFS retention counts per backup target (v1.2) |
 | `BACKUP_ENCRYPTION_RECIPIENT` | — | age public key; **required when a remote target exists** — the archive is encrypted before upload (v1.2) |

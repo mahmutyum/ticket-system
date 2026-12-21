@@ -55,6 +55,12 @@ const envSchema = z.object({
   // SMTP/IMAP/LDAP/OIDC hedeflerinde kurum içi ağ adreslerine izin ver (şirket içi
   // Exchange, AD, Keycloak). Loopback ve bulut metadata her durumda engelli kalır.
   ALLOW_PRIVATE_INTEGRATION_HOSTS: z.string().default('false').transform((v) => v === 'true'),
+  // Gelen e-postada gönderen doğrulaması: Authentication-Results açıkça
+  // başarısızsa (DMARC fail, SPF fail + DKIM yok) ileti her durumda işlenmez.
+  // true ise doğrulama bilgisi OLMAYAN ileti de reddedilir — M365/Gmail bu
+  // başlığı her zaman ekler; başlık eklemeyen şirket içi IMAP sunucularında
+  // false bırakın.
+  INBOUND_MAIL_REQUIRE_AUTH: z.string().default('false').transform((v) => v === 'true'),
   // Prometheus /metrics için Bearer token. Boşsa uç kapalıdır (404) — /api/* dış
   // proxy'den erişilebildiği için metrikler kimliksiz yayınlanmaz. En az 24 karakter.
   METRICS_TOKEN: z.string().min(24).optional().or(z.literal('').transform(() => undefined)),

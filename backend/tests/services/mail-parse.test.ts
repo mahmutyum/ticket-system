@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { extractTicketNumber, htmlToText, MAX_HTML_TO_TEXT_CHARS, MAX_RAW_MAIL_BYTES, parseMail, stripQuotedReply } from '../../src/services/mail/parse.js';
+import { evaluateSenderAuth, extractTicketNumber, htmlToText, MAX_HTML_TO_TEXT_CHARS, MAX_RAW_MAIL_BYTES, parseMail, stripQuotedReply } from '../../src/services/mail/parse.js';
 
 const mime = (headers: string, body: string) => Buffer.from(`${headers.trim()}\n\n${body}`.replace(/\n/g, '\r\n'));
 
@@ -129,5 +129,34 @@ hata satırı
 describe('parseMail boyut sınırı', () => {
   it('MAX_RAW_MAIL_BYTES üstünü reddeder', async () => {
     await expect(parseMail(Buffer.alloc(MAX_RAW_MAIL_BYTES + 1))).rejects.toThrow(/çok büyük/);
+  });
+});
+
+describe('evaluateSenderAuth', () => {
+  const from = 'ayse@acme.com';
+  it.each([
+    ['spf=pass smtp.mailfrom=acme.com; dkim=pass header.d=acme.com; dmarc=pass action=none header.from=acme.com', 'pass'],
+    ['spf=none; dkim=pass (signature was verified) header.d=mail.acme.com; dmarc=bestguesspass', 'pass'],
+    ['spf=fail (sender IP is 1.2.3.4) smtp.mailfrom=acme.com; dkim=none; dmarc=fail action=none header.from=acme.com', 'fail'],
+    ['spf=softfail smtp.mailfrom=acme.com; dkim=none', 'fail'],
+    ['spf=pass smtp.mailfrom=evil.com; dkim=pass header.d=evil.com; dmarc=none', 'none'],
+    ['', 'none'],
+  ])('%s → %s', (header, expected) => {
+    expect(evaluateSenderAuth(header, from)).toBe(expected);
+  });
+
+  it('yalnızca en üstteki (alıcı MTA) başlığa güvenir', () => {
+    expect(evaluateSenderAuth(['dmarc=fail header.from=acme.com', 'dmarc=pass header.from=acme.com'], from)).toBe('fail');
+    expect(evaluateSenderAuth(undefined, from)).toBe('none');
+  });
+
+  it('parseMail başlığı okur', async () => {
+    const mail = await parseMail(mime(`
+Authentication-Results: mx.acme.com; spf=fail smtp.mailfrom=acme.com; dmarc=fail header.from=acme.com
+From: Ayşe <ayse@acme.com>
+Subject: Re: TKT-2026-00042
+Message-ID: <z@acme.com>
+`, 'sahte'));
+    expect(mail.senderAuth).toBe('fail');
   });
 });
