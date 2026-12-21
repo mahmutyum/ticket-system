@@ -106,6 +106,10 @@ Bu sayfada talep eden:
 
 ### Geçmiş talepler — `/track`
 
+Talep numarasını ve talebi oluştururken kullanılan e-posta adresini girin. Eşleşirse erişim
+bağlantısı o adrese e-postayla gönderilir (ekranda gösterilmez); böylece bir talep numarasını
+bilmek başkasının talebini açmaya yetmez. Eşleşme olsun olmasın sayfa aynı mesajı gösterir.
+
 ### Tüm talepler — `/my` (v1.3)
 
 E-posta adresinizi girin; kısa ömürlü (15 dk) bağlantı e-postanıza gelir ve o adrese

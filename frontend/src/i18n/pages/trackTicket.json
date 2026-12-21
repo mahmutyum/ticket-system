@@ -2,33 +2,35 @@
   "tr": {
     "heroTitle": "Talebine geri dön",
     "heroDesc": "Talep numaran ve talebi oluştururken kullandığın e-posta adresi birlikte doğrulanır.",
-    "heroNote": "Bilgilerin yalnızca ilgili talebe erişim bağlantısı üretmek için kullanılır.",
+    "heroNote": "Erişim bağlantısı yalnızca talebi oluştururken kullandığınız e-posta adresine gönderilir.",
     "eyebrow": "Talep takip",
     "title": "Durumu görüntüle",
-    "subtitle": "Talep numaranızı ve email adresinizi girerek talebinizin durumunu görüntüleyebilirsiniz.",
+    "subtitle": "Talep numaranızı ve e-posta adresinizi girin; bilgiler eşleşirse talebinizin bağlantısını e-posta adresinize gönderelim.",
     "ticketNumberLabel": "Talep Numarası",
     "ticketNumberPlaceholder": "Örn: TKT-2026-0001",
     "emailLabel": "Email Adresi",
     "emailPlaceholder": "Email adresinizi girin",
-    "searching": "Aranıyor...",
-    "submit": "Talebi Görüntüle",
-    "notFound": "Talep bulunamadı",
-    "myTicketsLink": "Tüm taleplerinizi tek listede mi görmek istiyorsunuz? Taleplerim"
+    "searching": "Gönderiliyor...",
+    "submit": "Bağlantıyı E-postama Gönder",
+    "myTicketsLink": "Tüm taleplerinizi tek listede mi görmek istiyorsunuz? Taleplerim",
+    "sent": "Bilgiler bir taleple eşleşiyorsa, erişim bağlantısı birkaç dakika içinde e-posta adresinize gönderilecek. Gelen kutunuzu (ve gereksiz klasörünü) kontrol edin.",
+    "failed": "İstek gönderilemedi, lütfen tekrar deneyin"
   },
   "en": {
     "heroTitle": "Return to your ticket",
     "heroDesc": "Your ticket number and the email address you used when creating the ticket are verified together.",
-    "heroNote": "Your information is used only to generate an access link to the relevant ticket.",
+    "heroNote": "The access link is sent only to the email address you used when creating the ticket.",
     "eyebrow": "Ticket tracking",
     "title": "View status",
-    "subtitle": "Enter your ticket number and email address to view the status of your ticket.",
+    "subtitle": "Enter your ticket number and email address; if they match, we will email you a link to your ticket.",
     "ticketNumberLabel": "Ticket Number",
     "ticketNumberPlaceholder": "e.g. TKT-2026-0001",
     "emailLabel": "Email Address",
     "emailPlaceholder": "Enter your email address",
-    "searching": "Searching...",
-    "submit": "View Ticket",
-    "notFound": "Ticket not found",
-    "myTicketsLink": "Want all your tickets in one list? My Tickets"
+    "searching": "Sending...",
+    "submit": "Email Me the Link",
+    "myTicketsLink": "Want all your tickets in one list? My Tickets",
+    "sent": "If the details match a ticket, an access link will be sent to your email address within a few minutes. Check your inbox (and spam folder).",
+    "failed": "The request could not be sent, please try again"
   }
 }

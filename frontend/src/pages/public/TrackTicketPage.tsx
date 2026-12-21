@@ -1,37 +1,35 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { KeyRound, LockKeyhole, Search } from 'lucide-react';
+import { KeyRound, LockKeyhole, MailCheck, Search } from 'lucide-react';
 import axios from 'axios';
 import toast from 'react-hot-toast';
 
 export default function TrackTicketPage() {
   const { t } = useTranslation();
-  const navigate = useNavigate();
   const [ticketNumber, setTicketNumber] = useState('');
   const [email, setEmail] = useState('');
   const [loading, setLoading] = useState(false);
+  const [sent, setSent] = useState(false);
 
   const handleSearch = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!ticketNumber || !email) return;
     setLoading(true);
     try {
-      const res = await axios.post('/api/public/track', {
+      // Sunucu erişim bağlantısını YALNIZCA talep sahibinin e-postasına gönderir
+      // ve eşleşme olsun olmasın aynı yanıtı döner (talep/e-posta doğrulama
+      // oracle'ı olmasın). Bu yüzden burada yönlendirme yok, bilgi mesajı var.
+      await axios.post('/api/public/track', {
         ticketNumber: ticketNumber.trim(),
         email: email.trim(),
       });
-      const accessToken = res.data?.data?.accessToken;
-      if (accessToken) {
-        navigate(`/ticket/${accessToken}`, { replace: true });
-      } else {
-        toast.error(t('trackTicket.notFound'));
-      }
+      setSent(true);
     } catch (err) {
       const message =
         axios.isAxiosError(err) && err.response?.data?.error
           ? err.response.data.error
-          : t('trackTicket.notFound');
+          : t('trackTicket.failed');
       toast.error(message);
     } finally {
       setLoading(false);
@@ -52,6 +50,13 @@ export default function TrackTicketPage() {
         <p className="mt-2 mb-6 text-sm text-muted">
           {t('trackTicket.subtitle')}
         </p>
+
+        {sent && (
+          <div role="status" className="mb-4 flex gap-3 rounded-inset border border-primary-200 bg-primary-50 p-4 text-sm text-primary-800 dark:border-primary-800 dark:bg-primary-950 dark:text-primary-200">
+            <MailCheck className="mt-0.5 h-5 w-5 shrink-0" />
+            <p>{t('trackTicket.sent')}</p>
+          </div>
+        )}
 
         <form onSubmit={handleSearch} className="space-y-4">
           <div>

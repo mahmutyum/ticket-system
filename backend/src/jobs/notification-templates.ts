@@ -247,8 +247,38 @@ export const MY_TICKETS_EMAIL_TEMPLATES = [
   },
 ];
 
+// ==================== TALEP ERİŞİM BAĞLANTISI ====================
+// "Talep Takip" formu (ticket numarası + e-posta) eşleşirse erişim linki
+// YALNIZCA talep sahibinin adresine gider; yanıtta token dönmez. Böylece
+// sıralı ticket numarası + tahmin edilebilir e-posta ikilisi bearer token'a
+// dönüşmez — mailbox sahipliği kanıtlanır ("Taleplerim" ile aynı model).
+export const ACCESS_LINK_EMAIL_TEMPLATES = [
+  {
+    slug: 'ticket_access_link',
+    locale: 'tr',
+    subject: 'Talep Bağlantınız - {{ticketNumber}}',
+    bodyHtml: `<h2>Talep Bağlantınız</h2>
+<p><strong>{{ticketNumber}}</strong> numaralı talebinizi aşağıdaki bağlantıdan görüntüleyebilirsiniz.</p>
+<p><a href="{{trackingUrl}}">Talebi Görüntüle</a></p>
+<p style="color:#888;font-size:12px;">Bu e-postayı siz istemediyseniz yok sayabilirsiniz; bağlantıyı kimseyle paylaşmayın.</p>`,
+    bodyText: 'Talebiniz {{ticketNumber}}: {{trackingUrl}}\nBu e-postayı siz istemediyseniz yok sayabilirsiniz.',
+    variables: ['ticketNumber', 'trackingUrl'],
+  },
+  {
+    slug: 'ticket_access_link',
+    locale: 'en',
+    subject: 'Your Ticket Link - {{ticketNumber}}',
+    bodyHtml: `<h2>Your Ticket Link</h2>
+<p>You can view your ticket <strong>{{ticketNumber}}</strong> using the link below.</p>
+<p><a href="{{trackingUrl}}">View Ticket</a></p>
+<p style="color:#888;font-size:12px;">If you did not request this email, you can ignore it; do not share the link with anyone.</p>`,
+    bodyText: 'Your ticket {{ticketNumber}}: {{trackingUrl}}\nIf you did not request this email, you can ignore it.',
+    variables: ['ticketNumber', 'trackingUrl'],
+  },
+];
+
 export async function ensureSystemEmailTemplates(prisma: Pick<PrismaClient, 'emailTemplate'>) {
-  for (const tmpl of [...SLA_EMAIL_TEMPLATES, ...AUTO_CLOSE_EMAIL_TEMPLATES, ...MERGE_EMAIL_TEMPLATES, ...SURVEY_EMAIL_TEMPLATES, ...JOB_FAILURE_EMAIL_TEMPLATES, ...MY_TICKETS_EMAIL_TEMPLATES]) {
+  for (const tmpl of [...SLA_EMAIL_TEMPLATES, ...AUTO_CLOSE_EMAIL_TEMPLATES, ...MERGE_EMAIL_TEMPLATES, ...SURVEY_EMAIL_TEMPLATES, ...JOB_FAILURE_EMAIL_TEMPLATES, ...MY_TICKETS_EMAIL_TEMPLATES, ...ACCESS_LINK_EMAIL_TEMPLATES]) {
     await prisma.emailTemplate.upsert({
       where: { slug_locale: { slug: tmpl.slug, locale: tmpl.locale } },
       update: {},

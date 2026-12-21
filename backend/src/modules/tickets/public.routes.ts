@@ -2,6 +2,7 @@ import { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { broadcastToStaff } from '../../services/sse.service.js';
 import { queueEmail } from '../../jobs/queue.js';
+import { config } from '../../config/index.js';
 import { saveFile, isAllowedMimeType, isBufferConsistentWithMime } from '../../services/storage.service.js';
 import { requiredText, emailSchema, LIMITS } from '../../utils/validation.js';
 import { commonErrorResponses, errorResponseSchema, successResponseSchema } from '../../utils/api-schema.js';
@@ -98,10 +99,11 @@ const publicAttachmentResponseSchema = z.object({
   }),
 });
 
-const trackResponseSchema = z.object({
-  success: z.literal(true),
-  data: z.object({ accessToken: z.string() }),
-});
+/**
+ * `/track` aynı başarılı yanıtı HER DURUMDA döner (eşleşme olsun olmasın):
+ * token yanıtta yok, link talep sahibinin adresine e-postayla gider.
+ */
+const TRACK_MAILS_PER_TICKET_PER_HOUR = 3;
 
 export const publicRoutes: FastifyPluginAsyncZod = async (app) => {
   // Public: View ticket by access token
@@ -331,33 +333,41 @@ export const publicRoutes: FastifyPluginAsyncZod = async (app) => {
   app.post('/track', {
     schema: {
       tags: ['Public Tickets'],
-      summary: 'Talep numarası ve e-postayla erişim anahtarını getirir',
+      summary: 'Talep numarası ve e-posta eşleşirse erişim bağlantısını talep sahibine e-postalar',
       body: ticketTrackSchema,
-      response: { 200: trackResponseSchema, ...commonErrorResponses },
+      response: { 200: successResponseSchema, ...commonErrorResponses },
     },
     config: { rateLimit: { max: 10, timeWindow: '5 minutes' } },
   }, async (request, reply) => {
+    // Eşleşme bilgisi ve erişim anahtarı YANITTA DÖNMEZ. Eskiden token doğrudan
+    // dönüyordu: ticket numarası sıralı (TKT-YYYY-NNNNN), kurum e-postaları
+    // tahmin edilebilir — iki düşük entropili bilgi 192-bit bearer token'ı
+    // veriyordu (başkasının talebini okuma, onun adına yanıt/ek/CSAT). Artık
+    // link yalnızca kayıtlı adrese gider; yanıt her durumda aynıdır (oracle yok).
+    const genericOk = () => reply.send({ success: true });
     const parsed = ticketTrackSchema.safeParse(request.body);
-
-    if (!parsed.success) {
-      return reply.status(404).send({ success: false, error: t(request, 'tickets.track_not_found') });
-    }
+    if (!parsed.success) return genericOk();
 
     const ticket = await app.prisma.ticket.findFirst({
       where: {
         ticketNumber: parsed.data.ticketNumber,
         createdByEmail: { equals: parsed.data.email, mode: 'insensitive' },
       },
-      select: { id: true, accessToken: true, accessTokenExpiresAt: true },
+      select: {
+        id: true, ticketNumber: true, createdByEmail: true, locale: true, companyId: true,
+        accessToken: true, accessTokenExpiresAt: true,
+      },
     });
+    if (!ticket) return genericOk();
 
-    if (!ticket) {
-      return reply.status(404).send({ success: false, error: t(request, 'tickets.track_not_found') });
-    }
+    // Aynı talebe e-posta bombardımanını sınırla (IP limiti dağıtık istemciyle aşılabilir).
+    const counterKey = `track:mail:${ticket.id}`;
+    const sent = await app.redis.incr(counterKey);
+    if (sent === 1) await app.redis.expire(counterKey, 3600);
+    if (sent > TRACK_MAILS_PER_TICKET_PER_HOUR) return genericOk();
 
-    // Süresi dolmuş linki YENİLE. Çağıran ticket numarasını VE e-postayı bildiğini
-    // kanıtladı; kapalı bir talebi tekrar görüntülemesi meşru. Yenileme olmasa
-    // süresi dolan link kalıcı olarak ölür ve kullanıcı sonucunu göremezdi.
+    // Süresi dolmuş linki YENİLE: talep sahibi mailbox sahipliğini bu e-postayla
+    // kanıtlayacak; kapalı bir talebi tekrar görüntülemesi meşru.
     if (isAccessExpired(ticket.accessTokenExpiresAt)) {
       await app.prisma.ticket.update({
         where: { id: ticket.id },
@@ -365,6 +375,17 @@ export const publicRoutes: FastifyPluginAsyncZod = async (app) => {
       });
     }
 
-    reply.send({ success: true, data: { accessToken: ticket.accessToken } });
+    await queueEmail({
+      to: ticket.createdByEmail,
+      locale: ticket.locale === 'en' ? 'en' : 'tr',
+      templateSlug: 'ticket_access_link',
+      ticketId: ticket.id,
+      companyId: ticket.companyId,
+      variables: {
+        ticketNumber: ticket.ticketNumber,
+        trackingUrl: `${config.CANONICAL_URL}/ticket/${ticket.accessToken}`,
+      },
+    });
+    return genericOk();
   });
 };

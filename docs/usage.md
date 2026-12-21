@@ -109,6 +109,10 @@ On this page the requester:
 
 ### Past tickets — `/track`
 
+Enter the ticket number and the email address used to create it. If they match, the access link
+is emailed to that address (it is never shown on screen), so knowing a ticket number is not enough
+to open someone else's ticket. The page shows the same message whether or not they match.
+
 ### All tickets — `/my` (v1.3)
 
 Enter your email address; a short-lived (15 min) link arrives in your inbox and shows every ticket
