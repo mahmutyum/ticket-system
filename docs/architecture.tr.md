@@ -148,9 +148,12 @@ alanları dışarı sızdırmaz ve `/docs` (OpenAPI) aynı şemalardan üretilir
 
 - **Access token:** 15 dk. Yalnızca `Authorization: Bearer` header'ı ile kabul edilir
   (cookie fallback yok — CSRF yüzeyi açmamak için).
-- **Refresh token:** 7 gün, httpOnly cookie. Ayrıca Redis'te `refresh:<staffId>` altında
+- **Refresh token:** 7 gün, httpOnly cookie. Ayrıca Redis'te `refresh:<staffId>:<sid>` altında
   tutulur ve yenilemede **karşılaştırılır** — bu sayede çıkış sunucu tarafında gerçekten
-  iptal eder.
+  iptal eder. Her yenilemede döndürülür; döndürülen token yalnızca 30 saniye (eşzamanlı
+  sekmeler) kabul edilir. Sonra kullanılması çalınma sayılır: oturum tamamen kapatılır ve
+  `refresh_token_reuse` denetime yazılır. Oturumun girişten itibaren **30 günlük mutlak
+  ömrü** vardır; rotasyon bunu uzatmaz.
 
 Frontend access token'ı **bellekte** tutar (Zustand `partialize` yalnızca `user`'ı
 kalıcılaştırır). Açılışta `initializeAuth()` refresh cookie'sinden oturumu geri kurar.

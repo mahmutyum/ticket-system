@@ -31,6 +31,8 @@ export interface JwtPayload {
    * çıkmak diğerini düşürmez.
    */
   sid: string;
+  /** Yalnızca refresh: oturumun açıldığı an (epoch sn) — mutlak ömür bundan sayılır. */
+  sst?: number;
   /** jsonwebtoken tarafından eklenir (saniye). */
   iat?: number;
 }
@@ -163,11 +165,15 @@ export function newSessionId(): string {
 export function generateTokens(
   payload: { id: string; email: string; role: StaffRole },
   sid: string,
+  /** Oturumun açıldığı an (epoch sn). Rotasyonda taşınır — mutlak ömür bundan sayılır. */
+  sessionStart: number = Math.floor(Date.now() / 1000),
 ) {
   const accessToken = jwt.sign({ ...payload, type: 'access', sid }, config.JWT_SECRET, {
     expiresIn: config.ACCESS_TOKEN_EXPIRY as StringValue,
   });
-  const refreshToken = jwt.sign({ ...payload, type: 'refresh', sid }, config.JWT_REFRESH_SECRET, {
+  // jti: aynı saniyede döndürülen iki refresh token birebir aynı olmasın — yeniden
+  // kullanım tespiti eski ile yeni token'ı ayırt edebilmeli.
+  const refreshToken = jwt.sign({ ...payload, type: 'refresh', sid, sst: sessionStart, jti: nanoid(12) }, config.JWT_REFRESH_SECRET, {
     expiresIn: config.REFRESH_TOKEN_EXPIRY as StringValue,
   });
   return { accessToken, refreshToken };

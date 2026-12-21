@@ -14,7 +14,7 @@ import { createAuditLog } from '../../middleware/audit.js';
 import { decrypt, encrypt } from '../../utils/crypto.js';
 import { generateTotpSecret, totpUri, verifyTotp } from '../../utils/totp.js';
 import { t } from '../../i18n/index.js';
-import { issueSession, REFRESH_TTL_SECONDS } from './session.js';
+import { issueSession, REFRESH_GRACE_SECONDS, refreshPrevKey, refreshTtlFor } from './session.js';
 import { getAuthSettings } from '../../services/system-settings.js';
 import {
   clearMfaFailures,
@@ -205,10 +205,38 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
       // access token buraya getirilirse reddedilir (ve tersi).
       const payload = verifyRefreshToken(token);
 
-      // Bu OTURUMUN saklı token'ı ile eşleşmeli.
-      const storedToken = await app.redis.get(refreshKey(payload.id, payload.sid));
-      if (storedToken !== token) {
+      const sessionKey = refreshKey(payload.id, payload.sid);
+      const sessionStart = typeof payload.sst === 'number' ? payload.sst : (payload.iat ?? 0);
+      const ttl = refreshTtlFor(sessionStart);
+      if (ttl === 0) {
+        // Mutlak ömür doldu — yeniden giriş zorunlu.
+        await app.redis.del(sessionKey, refreshPrevKey(payload.id, payload.sid));
         return reply.status(401).send({ success: false, error: t(request, 'auth.refresh_token_invalid') });
+      }
+
+      // Bu OTURUMUN saklı token'ı ile eşleşmeli.
+      const storedToken = await app.redis.get(sessionKey);
+      let graceReplay = false;
+      if (storedToken !== token) {
+        const previous = storedToken ? await app.redis.get(refreshPrevKey(payload.id, payload.sid)) : null;
+        if (storedToken && previous === token) {
+          // Az önce döndürülmüş token (başka sekmenin eşzamanlı yenilemesi):
+          // yeniden döndürmeden güncel token'la devam edilir.
+          graceReplay = true;
+        } else {
+          if (storedToken) {
+            // Döndürülmüş (eski) bir refresh token yeniden kullanıldı: token
+            // çalınmış ve saldırgan ya da kurban ondan önce yenilemiş. Hangisinin
+            // meşru olduğu bilinemez — oturum TAMAMEN kapatılır.
+            await app.redis.del(sessionKey, refreshPrevKey(payload.id, payload.sid));
+            await createAuditLog({
+              entityType: 'auth', entityId: payload.id, action: 'refresh_token_reuse',
+              changes: { sid: payload.sid }, performedBy: payload.email,
+              ipAddress: (request.headers['x-real-ip'] as string) || request.ip,
+            });
+          }
+          return reply.status(401).send({ success: false, error: t(request, 'auth.refresh_token_invalid') });
+        }
       }
 
       const staff = await app.prisma.staff.findUnique({
@@ -224,10 +252,19 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
       const tokens = generateTokens(
         { id: staff.id, email: staff.email, role: staff.role },
         payload.sid,
+        sessionStart,
       );
 
-      // Rotasyon: eski refresh token bu andan itibaren geçersiz.
-      await app.redis.set(refreshKey(staff.id, payload.sid), tokens.refreshToken, 'EX', REFRESH_TTL_SECONDS);
+      if (graceReplay) {
+        tokens.refreshToken = storedToken!;
+      } else {
+        // Rotasyon: eski refresh token yalnızca kısa bir yarış penceresi boyunca
+        // tanınır; sonrasında kullanımı yeniden kullanım (çalınma) sayılır.
+        await app.redis.multi()
+          .set(sessionKey, tokens.refreshToken, 'EX', ttl)
+          .set(refreshPrevKey(staff.id, payload.sid), token, 'EX', REFRESH_GRACE_SECONDS)
+          .exec();
+      }
 
       reply
         .setCookie('refresh_token', tokens.refreshToken, {
@@ -235,7 +272,7 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
           secure: config.NODE_ENV === 'production',
           sameSite: 'lax',
           path: '/',
-          maxAge: REFRESH_TTL_SECONDS,
+          maxAge: ttl,
         })
         .send({
           success: true,

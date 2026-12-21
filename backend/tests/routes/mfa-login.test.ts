@@ -12,8 +12,8 @@ import { MAX_ATTEMPTS_PER_CHALLENGE, MAX_FAILURES_PER_ACCOUNT, createMfaChalleng
 const auditCreate = vi.fn();
 vi.mock('../../src/db.js', () => ({ prisma: { auditLog: { create: (a: unknown) => auditCreate(a) } } }));
 vi.mock('../../src/jobs/queue.js', () => ({ queueEmail: vi.fn(), queueSms: vi.fn(), queueWebhookDelivery: vi.fn() }));
-vi.mock('../../src/modules/auth/session.js', () => ({
-  REFRESH_TTL_SECONDS: 1,
+vi.mock('../../src/modules/auth/session.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/modules/auth/session.js')>()),
   issueSession: vi.fn(async () => ({
     accessToken: 'acc',
     mfaWarningEnabled: true,

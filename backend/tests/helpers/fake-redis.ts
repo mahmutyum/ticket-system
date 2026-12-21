@@ -36,4 +36,19 @@ export class FakeRedis {
     for (const k of keys) if (this.store.delete(k)) n++;
     return n;
   };
+
+  /** MULTI: komutları sıraya alır, exec() ile sırayla çalıştırır. */
+  multi = () => {
+    const ops: Array<() => Promise<unknown>> = [];
+    const chain = {
+      set: (key: string, value: string, ...args: Array<string | number>) => { ops.push(() => this.set(key, value, ...args)); return chain; },
+      del: (...keys: string[]) => { ops.push(() => this.del(...keys)); return chain; },
+      exec: async () => {
+        const out: Array<[null, unknown]> = [];
+        for (const op of ops) out.push([null, await op()]);
+        return out;
+      },
+    };
+    return chain;
+  };
 }

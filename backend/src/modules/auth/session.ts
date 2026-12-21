@@ -5,6 +5,23 @@ import { generateTokens, newSessionId, refreshKey } from '../../plugins/auth.js'
 
 export const REFRESH_TTL_SECONDS = 7 * 24 * 60 * 60;
 
+/**
+ * Oturumun mutlak ömrü. Refresh rotasyonu her kullanımda 7 günlük süreyi yeniler;
+ * üst sınır olmadan çalınan bir refresh token (ya da açık unutulan bir cihaz)
+ * haftada bir kullanılarak SÜRESİZ oturum tutabiliyordu. Bu süre dolunca yeniden
+ * giriş (ve MFA) zorunludur.
+ */
+export const SESSION_MAX_AGE_SECONDS = 30 * 24 * 60 * 60;
+
+/** Rotasyonda bir önceki refresh token'ın kabul edildiği süre (çok sekmeli yarış). */
+export const REFRESH_GRACE_SECONDS = 30;
+export const refreshPrevKey = (staffId: string, sid: string) => `refresh-prev:${staffId}:${sid}`;
+
+/** Oturum başlangıcına göre kalan refresh ömrü (sn); 0 ise oturum sona ermiştir. */
+export function refreshTtlFor(sessionStart: number, now = Math.floor(Date.now() / 1000)): number {
+  return Math.max(0, Math.min(REFRESH_TTL_SECONDS, sessionStart + SESSION_MAX_AGE_SECONDS - now));
+}
+
 /** Yanıtta dönen oturum kullanıcısı. */
 export function sessionUser(staff: Staff) {
   return {

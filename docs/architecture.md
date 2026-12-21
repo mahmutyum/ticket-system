@@ -150,8 +150,11 @@ schemas.
 
 - **Access token:** 15 min. Accepted only via the `Authorization: Bearer` header
   (no cookie fallback — to avoid opening a CSRF surface).
-- **Refresh token:** 7 days, httpOnly cookie. Also stored in Redis under `refresh:<staffId>`
-  and **compared** on renewal — so logout truly revokes the session server-side.
+- **Refresh token:** 7 days, httpOnly cookie. Also stored in Redis under `refresh:<staffId>:<sid>`
+  and **compared** on renewal — so logout truly revokes the session server-side. Every renewal
+  rotates it; a rotated token is accepted for 30 seconds only (concurrent tabs). Presenting it
+  later is treated as theft: the whole session is revoked and `refresh_token_reuse` is audited.
+  A session has an **absolute lifetime of 30 days** from login, regardless of rotation.
 
 The frontend keeps the access token **in memory** (Zustand `partialize` persists only
 `user`). On startup `initializeAuth()` restores the session from the refresh cookie.
