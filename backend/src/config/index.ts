@@ -96,9 +96,9 @@ const envSchema = z.object({
    * (lockout da olmadığı için sessiz sınırsız brute force). Ters yönde de
    * kullanılabiliyordu: kurbanın IP'siyle kovayı doldurup onu kilitlemek.
    *
-   * Doğru değer topolojiye bağlıdır — backend'e en yakından sayılır:
-   *   1 → yalnızca frontend nginx var (dahili proxy profili veya doğrudan)
-   *   2 → NPM/Coolify + frontend nginx (varsayılan production topolojisi)
+   * Güven sınırı frontend nginx'tir (ya da dahili proxy profilindeki nginx):
+   * X-Forwarded-For'u istemciden almaz, `REAL_IP_FROM` ile çözdüğü tek adresle
+   * DEĞİŞTİRİR. Bu yüzden her topolojide doğru değer 1'dir (NPM arkasında da).
    *
    * Fazla vermek tehlikelidir (istemcinin uydurduğu IP'ye güvenilir), az vermek
    * yalnızca hassasiyeti düşürür (herkes proxy'nin IP'sinden görünür). Bu yüzden

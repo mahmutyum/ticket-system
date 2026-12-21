@@ -159,6 +159,9 @@ remote targets; details: [operations](operations.md).
 | Variable | Default | What it does |
 |---|---|---|
 | `FRONTEND_PORT` | `1111` | The single port exposed to the host. NPM forwards here. |
+| `FRONTEND_BIND` | `0.0.0.0` | Interface the port listens on; `127.0.0.1` when NPM runs on the same host |
+| `REAL_IP_FROM` | — | NPM/Coolify proxy IP/CIDR (comma-separated); `X-Forwarded-For` is trusted only from these |
+| `PGADMIN_BIND` | `127.0.0.1` | pgAdmin listens on localhost only (use an SSH tunnel) |
 | `DB_NAME` | `ticketdb` | |
 | `DB_USER` | `ticket` | |
 | `BACKEND_PORT` `DB_PORT` `REDIS_PORT` | `4000` `5432` `6379` | Exposed to the host only when `docker-compose.local.yml` is active |
@@ -244,10 +247,14 @@ Internet/VPN → NPM (SSL + FQDN) → frontend:1111 ─┬─ /          → SPA
 4. Put **all** of the FQDNs you defined in NPM into `APP_URL`, comma-separated —
    otherwise CORS requests will be rejected.
 
-The backend only trusts the number of hops specified by `TRUST_PROXY` — every trusted hop
-must be an internal network/loopback address. In an NPM/Coolify + frontend nginx topology
-the typical value is `2`; after installation, verify that client IPs in the audit log match
-real user IPs (if they don't match, your hop count is different).
+**Real client IP (rate limiting, audit log):** the frontend nginx is the trust boundary. It
+replaces (never appends to) `X-Forwarded-For` with the client address it resolved, and it only
+reads `X-Forwarded-For` from the proxies listed in `REAL_IP_FROM` — set it to NPM's IP/CIDR. The
+backend then uses `TRUST_PROXY=1` in every topology. A client that bypasses NPM and connects to
+`FRONTEND_PORT` directly cannot choose its IP by sending a forged header. If NPM runs on the same
+machine, also set `FRONTEND_BIND=127.0.0.1` so the port is not reachable from the LAN/VPN at all.
+After installation, send a request with `X-Forwarded-For: 1.2.3.4` and check that `1.2.3.4` does
+not appear in the audit log.
 
 ---
 

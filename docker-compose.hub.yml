@@ -46,7 +46,13 @@ services:
   frontend:
     image: ghcr.io/mahmutyum/ticket-system-frontend:${VERSION:-latest}
     ports:
-      - "${FRONTEND_PORT:-1111}:1111"
+      # FRONTEND_BIND: NPM aynı makinedeyse 127.0.0.1 yapın — port LAN/VPN'e açılmaz,
+      # NPM'in TLS ve erişim listesi atlanamaz.
+      - "${FRONTEND_BIND:-0.0.0.0}:${FRONTEND_PORT:-1111}:1111"
+    environment:
+      # Gerçek istemci IP'si için güvenilen proxy (NPM/Coolify) adres(ler)i — virgülle.
+      # Yalnızca bu adreslerden gelen X-Forwarded-For'a güvenilir (bkz. frontend/15-real-ip.sh).
+      REAL_IP_FROM: ${REAL_IP_FROM:-}
     depends_on:
       backend:
         condition: service_healthy
@@ -153,7 +159,9 @@ services:
       PGADMIN_DEFAULT_EMAIL: ${PGADMIN_EMAIL:-admin@company.com}
       PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_PASSWORD}
     ports:
-      - "${PGADMIN_PORT:-5050}:80"
+      # Yalnızca makinenin kendisinden (SSH tüneli ile) erişilir: tam DB yönetim
+      # arayüzü LAN/VPN'e açılmaz ve nginx whitelist'inin dışındadır.
+      - "${PGADMIN_BIND:-127.0.0.1}:${PGADMIN_PORT:-5050}:80"
     depends_on:
       - postgres
     networks:

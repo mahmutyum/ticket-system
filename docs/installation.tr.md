@@ -158,6 +158,9 @@ zorunludur; ayrıntı: [operasyon](operations.tr.md).
 | Değişken | Varsayılan | Ne işe yarar |
 |---|---|---|
 | `FRONTEND_PORT` | `1111` | Host'a açılan tek port. NPM buraya forward eder. |
+| `FRONTEND_BIND` | `0.0.0.0` | Portun dinlendiği arayüz; NPM aynı makinedeyse `127.0.0.1` |
+| `REAL_IP_FROM` | — | NPM/Coolify proxy IP/CIDR (virgülle); `X-Forwarded-For`'a yalnızca bunlardan güvenilir |
+| `PGADMIN_BIND` | `127.0.0.1` | pgAdmin yalnızca localhost'ta dinler (SSH tüneli kullanın) |
 | `DB_NAME` | `ticketdb` | |
 | `DB_USER` | `ticket` | |
 | `BACKEND_PORT` `DB_PORT` `REDIS_PORT` | `4000` `5432` `6379` | Sadece `docker-compose.local.yml` aktifken host'a açılır |
@@ -241,10 +244,13 @@ bu volume yerine `cert.pem` ve `key.pem` içeren `./nginx/ssl:/etc/nginx/ssl:ro`
 4. `APP_URL`'e NPM'de tanımladığın FQDN'lerin **tamamını** virgülle ayırarak yaz — aksi halde
    CORS istekleri reddeder.
 
-Backend yalnızca `TRUST_PROXY` ile belirtilen hop sayısına güvenir — güvenilen her hop
-iç ağ/loopback adresi olmalıdır. NPM/Coolify + frontend nginx topolojisinde tipik değer
-`2`'dir; kurulumdan sonra audit log'daki client IP'lerin gerçek kullanıcı IP'leriyle
-örtüştüğünü kontrol edin (ikisi de uyuşmuyorsa hop sayınız farklıdır).
+**Gerçek istemci IP'si (rate limit, audit log):** güven sınırı frontend nginx'tir.
+`X-Forwarded-For`'a ekleme yapmaz, çözdüğü istemci adresiyle DEĞİŞTİRİR ve bu başlığı yalnızca
+`REAL_IP_FROM`'da listelenen proxy'lerden okur — NPM'in IP/CIDR'ını buraya yazın. Backend her
+topolojide `TRUST_PROXY=1` kullanır. NPM'i atlayıp `FRONTEND_PORT`'a doğrudan bağlanan istemci
+sahte başlıkla IP'sini seçemez. NPM aynı makinedeyse `FRONTEND_BIND=127.0.0.1` yapın; port
+LAN/VPN'den hiç erişilmez. Kurulumdan sonra `X-Forwarded-For: 1.2.3.4` başlıklı bir istek
+gönderip audit log'da `1.2.3.4` görünmediğini doğrulayın.
 
 ---
 
