@@ -34,7 +34,8 @@ Talep edenler için şifresiz public portal · IT ekibi için rollü yönetim pa
 - **Raporlar** — dağılım, personel performansı, kategori kırılımı, SLA trendi, CSV export.
 
 **🔐 Yönetici (rol bazlı)**
-- `admin` + `it_manager` — şirket / lokasyon / kategori / özel alan, şirket bazlı SMTP, e-posta & SMS şablonları, hazır yanıtlar.
+- `admin` + `it_manager` — şirket / lokasyon / kategori / özel alan, şirket bazlı SMTP.
+- `admin` — e-posta & SMS şablonları ve hazır yanıtlar (global, tüm şirketlerde ortak).
 - `admin` — personel yönetimi ve **şifre kasası** (AES-256-GCM, her görüntüleme audit'lenir).
 
 **⚙️ Arka planda**

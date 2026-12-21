@@ -34,7 +34,8 @@ Passwordless public portal for requesters · role-based admin panel for the IT t
 - **Reports** — distribution, staff performance, category breakdown, SLA trend, CSV export.
 
 **🔐 Administrator (role-based)**
-- `admin` + `it_manager` — company / location / category / custom fields, per-company SMTP, email & SMS templates, canned responses.
+- `admin` + `it_manager` — company / location / category / custom fields, per-company SMTP.
+- `admin` — email & SMS templates and canned responses (global, shared by every company).
 - `admin` — staff management and a **credential vault** (AES-256-GCM, every reveal is audited).
 
 **⚙️ Behind the scenes**

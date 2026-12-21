@@ -268,7 +268,11 @@ değiştirilebilir.
 > Şirket SMTP şifreleri AES-256-GCM ile şifrelenir. Eski kurulumlar için tek seferlik
 > dönüşüm adımı [SECURITY.md](../SECURITY.md) içinde belgelenmiştir.
 
-### Şablonlar — `/staff/templates` (`admin`, `it_manager`)
+### Şablonlar — `/staff/templates` (düzenleme: `admin`; görüntüleme: `it_manager`)
+
+Şablonlar ve hazır yanıtlar globaldir — tüm şirketlerin talep sahiplerine gider — bu yüzden
+yalnızca `admin` oluşturur, düzenler, siler; değişiklikler önce/sonra farkıyla denetim kaydına
+yazılır. Şablonun `slug`'ı oluşturulduktan sonra değiştirilemez.
 
 - **E-posta şablonları:** ticket oluşturuldu, durum değişti, atandı, not eklendi,
   randevu planlandı, SLA ihlali, SLA yaklaşıyor, SLA eskalasyonu.

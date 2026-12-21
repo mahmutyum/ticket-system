@@ -2,6 +2,31 @@ import { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { commonErrorResponses, successResponseSchema } from '../../utils/api-schema.js';
 import { t } from '../../i18n/index.js';
+import { createAuditLog } from '../../middleware/audit.js';
+
+/**
+ * E-posta/SMS şablonları ve hazır yanıtlar GLOBALDİR (`companyId` yok): her
+ * şirketin talep sahiplerine, o şirketin kendi (DKIM'li) SMTP'sinden gider.
+ * Bu yüzden yazma işlemleri YALNIZCA admin'e açıktır ("global kayıtlar yalnızca
+ * admin" kuralı). Eskiden PUT ve hazır yanıt CRUD'u it_manager'a da açıktı:
+ * tek şirkete atanmış bir yönetici `ticket_created` şablonuna phishing linki
+ * koyup TÜM şirketlerin kullanıcılarına güvenilir kaynaktan gönderebiliyordu.
+ * `slug` güncellemede değiştirilemez (bildirimlerin hangi şablonu bulacağı
+ * slug'a bağlı; değiştirmek şablonu sessizce kaçırmak/devre dışı bırakmaktır).
+ * Her mutasyon önce/sonra farkıyla denetime yazılır.
+ */
+const AUDIT_VALUE_MAX = 2000;
+
+function auditDiff(before: Record<string, unknown>, after: Record<string, unknown>, fields: string[]) {
+  const clip = (v: unknown) => (typeof v === 'string' && v.length > AUDIT_VALUE_MAX ? `${v.slice(0, AUDIT_VALUE_MAX)}…` : v);
+  const diff: Record<string, { from: unknown; to: unknown }> = {};
+  for (const f of fields) {
+    if (JSON.stringify(before[f]) !== JSON.stringify(after[f])) diff[f] = { from: clip(before[f]), to: clip(after[f]) };
+  }
+  return diff;
+}
+
+const TEMPLATE_FIELDS = ['subject', 'bodyHtml', 'bodyText', 'body', 'variables', 'title', 'content', 'category', 'sortOrder'];
 
 const emailTemplateSchema = z.object({
   slug: z.string().min(1).regex(/^[a-z_]+$/),
@@ -24,8 +49,8 @@ const cannedResponseSchema = z.object({
   sortOrder: z.number().int().default(0),
 });
 const idParamsSchema = z.object({ id: z.string().min(1).max(128) });
-const emailTemplateUpdateSchema = emailTemplateSchema.partial();
-const smsTemplateUpdateSchema = smsTemplateSchema.partial();
+const emailTemplateUpdateSchema = emailTemplateSchema.omit({ slug: true }).partial();
+const smsTemplateUpdateSchema = smsTemplateSchema.omit({ slug: true }).partial();
 const cannedResponseUpdateSchema = cannedResponseSchema.partial();
 const emailTemplateEntitySchema = z.object({
   id: z.string(),
@@ -87,18 +112,30 @@ export const templateRoutes: FastifyPluginAsyncZod = async (app) => {
     const template = await app.prisma.emailTemplate.create({
       data: { ...body, variables: body.variables },
     });
+    await createAuditLog({
+      entityType: 'email_template', entityId: template.id, action: 'create',
+      changes: { slug: template.slug },
+      performedBy: request.staffUser!.email, ipAddress: request.ip,
+    });
     reply.status(201).send({ success: true, data: template });
   });
 
   app.put('/email/:id', {
-    preValidation: [app.requireRole('admin', 'it_manager')],
+    preValidation: [app.requireRole('admin')],
     schema: { params: idParamsSchema, body: emailTemplateUpdateSchema, tags: ['Templates'], summary: 'E-posta şablonunu güncelle', response: { 200: responseOf(emailTemplateEntitySchema), ...commonErrorResponses } },
   }, async (request, reply) => {
     const { id } = request.params;
     const body = request.body;
+    const before = await app.prisma.emailTemplate.findUnique({ where: { id } });
+    if (!before) return reply.status(404).send({ success: false, error: t(request, 'templates.notFound') });
     const template = await app.prisma.emailTemplate.update({
       where: { id },
       data: { ...body, variables: body.variables },
+    });
+    await createAuditLog({
+      entityType: 'email_template', entityId: id, action: 'update',
+      changes: { slug: template.slug, diff: auditDiff(before, template, TEMPLATE_FIELDS) },
+      performedBy: request.staffUser!.email, ipAddress: request.ip,
     });
     reply.send({ success: true, data: template });
   });
@@ -108,7 +145,12 @@ export const templateRoutes: FastifyPluginAsyncZod = async (app) => {
     schema: { params: idParamsSchema, tags: ['Templates'], summary: 'E-posta şablonunu sil', response: { 200: successResponseSchema, ...commonErrorResponses } },
   }, async (request, reply) => {
     const { id } = request.params;
-    await app.prisma.emailTemplate.delete({ where: { id } });
+    const removed = await app.prisma.emailTemplate.delete({ where: { id } });
+    await createAuditLog({
+      entityType: 'email_template', entityId: id, action: 'delete',
+      changes: { slug: removed.slug },
+      performedBy: request.staffUser!.email, ipAddress: request.ip,
+    });
     reply.send({ success: true });
   });
 
@@ -132,18 +174,30 @@ export const templateRoutes: FastifyPluginAsyncZod = async (app) => {
     const template = await app.prisma.smsTemplate.create({
       data: { ...body, variables: body.variables },
     });
+    await createAuditLog({
+      entityType: 'sms_template', entityId: template.id, action: 'create',
+      changes: { slug: template.slug },
+      performedBy: request.staffUser!.email, ipAddress: request.ip,
+    });
     reply.status(201).send({ success: true, data: template });
   });
 
   app.put('/sms/:id', {
-    preValidation: [app.requireRole('admin', 'it_manager')],
+    preValidation: [app.requireRole('admin')],
     schema: { params: idParamsSchema, body: smsTemplateUpdateSchema, tags: ['Templates'], summary: 'SMS şablonunu güncelle', response: { 200: responseOf(smsTemplateEntitySchema), ...commonErrorResponses } },
   }, async (request, reply) => {
     const { id } = request.params;
     const body = request.body;
+    const before = await app.prisma.smsTemplate.findUnique({ where: { id } });
+    if (!before) return reply.status(404).send({ success: false, error: t(request, 'templates.notFound') });
     const template = await app.prisma.smsTemplate.update({
       where: { id },
       data: { ...body, variables: body.variables },
+    });
+    await createAuditLog({
+      entityType: 'sms_template', entityId: id, action: 'update',
+      changes: { slug: template.slug, diff: auditDiff(before, template, TEMPLATE_FIELDS) },
+      performedBy: request.staffUser!.email, ipAddress: request.ip,
     });
     reply.send({ success: true, data: template });
   });
@@ -153,7 +207,12 @@ export const templateRoutes: FastifyPluginAsyncZod = async (app) => {
     schema: { params: idParamsSchema, tags: ['Templates'], summary: 'SMS şablonunu sil', response: { 200: successResponseSchema, ...commonErrorResponses } },
   }, async (request, reply) => {
     const { id } = request.params;
-    await app.prisma.smsTemplate.delete({ where: { id } });
+    const removed = await app.prisma.smsTemplate.delete({ where: { id } });
+    await createAuditLog({
+      entityType: 'sms_template', entityId: id, action: 'delete',
+      changes: { slug: removed.slug },
+      performedBy: request.staffUser!.email, ipAddress: request.ip,
+    });
     reply.send({ success: true });
   });
 
@@ -170,30 +229,47 @@ export const templateRoutes: FastifyPluginAsyncZod = async (app) => {
   });
 
   app.post('/canned', {
-    preValidation: [app.requireRole('admin', 'it_manager')],
+    preValidation: [app.requireRole('admin')],
     schema: { body: cannedResponseSchema, tags: ['Templates'], summary: 'Hazır yanıt oluştur', response: { 201: responseOf(cannedResponseEntitySchema), ...commonErrorResponses } },
   }, async (request, reply) => {
     const body = request.body;
     const response = await app.prisma.cannedResponse.create({ data: body });
+    await createAuditLog({
+      entityType: 'canned_response', entityId: response.id, action: 'create',
+      changes: { title: response.title },
+      performedBy: request.staffUser!.email, ipAddress: request.ip,
+    });
     reply.status(201).send({ success: true, data: response });
   });
 
   app.put('/canned/:id', {
-    preValidation: [app.requireRole('admin', 'it_manager')],
+    preValidation: [app.requireRole('admin')],
     schema: { params: idParamsSchema, body: cannedResponseUpdateSchema, tags: ['Templates'], summary: 'Hazır yanıtı güncelle', response: { 200: responseOf(cannedResponseEntitySchema), ...commonErrorResponses } },
   }, async (request, reply) => {
     const { id } = request.params;
     const body = request.body;
+    const before = await app.prisma.cannedResponse.findUnique({ where: { id } });
+    if (!before) return reply.status(404).send({ success: false, error: t(request, 'templates.notFound') });
     const response = await app.prisma.cannedResponse.update({ where: { id }, data: body });
+    await createAuditLog({
+      entityType: 'canned_response', entityId: id, action: 'update',
+      changes: { title: response.title, diff: auditDiff(before, response, TEMPLATE_FIELDS) },
+      performedBy: request.staffUser!.email, ipAddress: request.ip,
+    });
     reply.send({ success: true, data: response });
   });
 
   app.delete('/canned/:id', {
-    preValidation: [app.requireRole('admin', 'it_manager')],
+    preValidation: [app.requireRole('admin')],
     schema: { params: idParamsSchema, tags: ['Templates'], summary: 'Hazır yanıtı sil', response: { 200: successResponseSchema, ...commonErrorResponses } },
   }, async (request, reply) => {
     const { id } = request.params;
-    await app.prisma.cannedResponse.delete({ where: { id } });
+    const removed = await app.prisma.cannedResponse.delete({ where: { id } });
+    await createAuditLog({
+      entityType: 'canned_response', entityId: id, action: 'delete',
+      changes: { title: removed.title },
+      performedBy: request.staffUser!.email, ipAddress: request.ip,
+    });
     reply.send({ success: true });
   });
 };

@@ -280,7 +280,11 @@ shortcuts (e.g. "Süresi Geçen" (Overdue)). Status can be changed directly from
 > Company SMTP passwords are encrypted with AES-256-GCM. A one-time migration step for older
 > installations is documented in [SECURITY.md](../SECURITY.md).
 
-### Templates — `/staff/templates` (`admin`, `it_manager`)
+### Templates — `/staff/templates` (edit: `admin`; view: `it_manager`)
+
+Templates and canned responses are global — they go to requesters of every company — so only
+`admin` can create, edit or delete them; changes are written to the audit log with a before/after
+diff. A template's `slug` cannot be changed after creation.
 
 - **Email templates:** ticket created, status changed, assigned, note added, appointment
   scheduled, SLA breach, SLA approaching, SLA escalation.

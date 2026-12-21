@@ -8,6 +8,7 @@ import { Modal } from '../../components/ui/Modal';
 import { getApiError } from '../../utils/api-error';
 import type { CannedResponse, EmailTemplate, SmsTemplate } from '../../types';
 import { PageHeader } from '../../components/ui/PageHeader';
+import { useAuthStore } from '../../stores/auth.store';
 
 type TabType = 'email' | 'sms' | 'canned';
 
@@ -28,6 +29,9 @@ function parseVariables(value: unknown): string[] {
 export default function TemplatesPage() {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
+  // Şablonlar ve hazır yanıtlar global kayıtlardır — yazma yalnızca admin'de
+  // (backend de zorlar). Diğer roller sayfayı salt okunur görür.
+  const isAdmin = useAuthStore((state) => state.user?.role === 'admin');
   const [tab, setTab] = useState<TabType>('email');
   const [showForm, setShowForm] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
@@ -70,7 +74,8 @@ export default function TemplatesPage() {
         variables: emailForm.variables.split(',').map(v => v.trim()).filter(Boolean),
       };
       if (editId) {
-        await api.put(`/templates/email/${editId}`, payload);
+        const { slug: _slug, ...update } = payload; // slug güncellemede değiştirilemez
+        await api.put(`/templates/email/${editId}`, update);
       } else {
         await api.post('/templates/email', payload);
       }
@@ -90,7 +95,8 @@ export default function TemplatesPage() {
         variables: smsForm.variables.split(',').map(v => v.trim()).filter(Boolean),
       };
       if (editId) {
-        await api.put(`/templates/sms/${editId}`, payload);
+        const { slug: _slug, ...update } = payload; // slug güncellemede değiştirilemez
+        await api.put(`/templates/sms/${editId}`, update);
       } else {
         await api.post('/templates/sms', payload);
       }
@@ -137,7 +143,7 @@ export default function TemplatesPage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader eyebrow={t('templates.eyebrow')} title={t('templates.title')} description={t('templates.description')} actions={
+      <PageHeader eyebrow={t('templates.eyebrow')} title={t('templates.title')} description={isAdmin ? t('templates.description') : t('templates.readOnlyNotice')} actions={isAdmin &&
         <button
           onClick={() => { setShowForm(true); setEditId(null); }}
           className="btn-primary flex items-center gap-2"
@@ -267,7 +273,7 @@ export default function TemplatesPage() {
                   <h3 className="font-medium">{tpl.subject}</h3>
                   <p className="mt-1 text-xs text-muted">{t('templates.variablesList', { list: parseVariables(tpl.variables).join(', ') || '-' })}</p>
                 </div>
-                <div className="flex gap-1">
+                {isAdmin && <div className="flex gap-1">
                   <button
                     onClick={() => {
                       setEditId(tpl.id);
@@ -282,7 +288,7 @@ export default function TemplatesPage() {
                   <button aria-label={t('templates.deleteEmailAria', { subject: tpl.subject })} onClick={() => handleDelete('email', tpl.id)} className="icon-button border-0 text-red-500 hover:text-red-600">
                     <Trash2 className="w-4 h-4 text-red-500" />
                   </button>
-                </div>
+                </div>}
               </div>
             </div>
           ))}
@@ -299,7 +305,7 @@ export default function TemplatesPage() {
                   <p className="mt-2 text-sm">{tpl.body}</p>
                   <p className="mt-1 text-xs text-muted">{t('templates.variablesList', { list: parseVariables(tpl.variables).join(', ') || '-' })}</p>
                 </div>
-                <div className="flex gap-1">
+                {isAdmin && <div className="flex gap-1">
                   <button
                     onClick={() => {
                       setEditId(tpl.id);
@@ -314,7 +320,7 @@ export default function TemplatesPage() {
                   <button aria-label={t('templates.deleteSmsAria', { slug: tpl.slug })} onClick={() => handleDelete('sms', tpl.id)} className="icon-button border-0 text-red-500 hover:text-red-600">
                     <Trash2 className="w-4 h-4 text-red-500" />
                   </button>
-                </div>
+                </div>}
               </div>
             </div>
           ))}
@@ -333,7 +339,7 @@ export default function TemplatesPage() {
                   </div>
                   <p className="text-sm text-gray-600 dark:text-slate-400 mt-1">{cr.content}</p>
                 </div>
-                <div className="flex gap-1">
+                {isAdmin && <div className="flex gap-1">
                   <button
                     onClick={() => {
                       setEditId(cr.id);
@@ -348,7 +354,7 @@ export default function TemplatesPage() {
                   <button aria-label={t('templates.deleteCannedAria', { title: cr.title })} onClick={() => handleDelete('canned', cr.id)} className="icon-button border-0 text-red-500 hover:text-red-600">
                     <Trash2 className="w-4 h-4 text-red-500" />
                   </button>
-                </div>
+                </div>}
               </div>
             </div>
           ))}

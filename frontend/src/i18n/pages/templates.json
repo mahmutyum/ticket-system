@@ -29,7 +29,8 @@
     "editSmsAria": "{{slug}} SMS şablonunu düzenle",
     "deleteSmsAria": "{{slug}} SMS şablonunu sil",
     "editCannedAria": "{{title}} hazır yanıtını düzenle",
-    "deleteCannedAria": "{{title}} hazır yanıtını sil"
+    "deleteCannedAria": "{{title}} hazır yanıtını sil",
+    "readOnlyNotice": "Şablonlar ve hazır yanıtlar tüm şirketlerde ortaktır; yalnızca yöneticiler (admin) düzenleyebilir."
   },
   "en": {
     "eyebrow": "Communication content",
@@ -61,6 +62,7 @@
     "editSmsAria": "Edit SMS template {{slug}}",
     "deleteSmsAria": "Delete SMS template {{slug}}",
     "editCannedAria": "Edit canned response {{title}}",
-    "deleteCannedAria": "Delete canned response {{title}}"
+    "deleteCannedAria": "Delete canned response {{title}}",
+    "readOnlyNotice": "Templates and canned responses are shared across all companies; only administrators can edit them."
   }
 }
