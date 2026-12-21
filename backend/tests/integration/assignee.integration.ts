@@ -40,3 +40,28 @@ describe('talep ataması', () => {
     expect((await assign('cl0000000000000000000000')).statusCode).toBe(400);
   });
 });
+
+describe('görev atananları', () => {
+  it('görevin şirketine erişemeyen personel atanamaz; şirkete atanmış olan atanabilir', async () => {
+    const location = await prisma.location.findFirstOrThrow({ where: { isActive: true }, select: { id: true, companyId: true } });
+    const member = await prisma.staff.findFirstOrThrow({
+      where: { isActive: true, role: 'it_staff', assignedCompanies: { some: { companyId: location.companyId } } },
+      select: { id: true },
+    });
+    const create = (assigneeIds: string[]) => app.inject({
+      method: 'POST', url: '/tasks', headers: auth,
+      payload: { title: 'Yazıcı kontrolü', description: 'Kat yazıcısını kontrol et', locationId: location.id, assigneeIds },
+    });
+
+    expect((await create([outsiderId])).statusCode).toBe(400);
+    const ok = await create([member.id]);
+    expect(ok.statusCode, ok.body).toBe(201);
+    const taskId = ok.json().data.id;
+    try {
+      const update = await app.inject({ method: 'PUT', url: `/tasks/${taskId}`, headers: auth, payload: { assigneeIds: [member.id, outsiderId] } });
+      expect(update.statusCode).toBe(400);
+    } finally {
+      await prisma.task.delete({ where: { id: taskId } });
+    }
+  });
+});

@@ -29,3 +29,23 @@ export async function isAssignableStaff(
   if (staff.role === 'admin') return true;
   return companyId !== null && staff.assignedCompanies.length > 0;
 }
+
+/**
+ * Birden fazla personelin tümü şirkete atanabilir mi? (görev atananları)
+ * Kural isAssignableStaff ile aynıdır: etkin ve (admin ya da şirkete atanmış).
+ */
+export async function areAllAssignable(
+  prisma: Pick<PrismaClient, 'staff'>,
+  staffIds: string[],
+  companyId: string,
+): Promise<boolean> {
+  const ids = [...new Set(staffIds)];
+  const count = await prisma.staff.count({
+    where: {
+      id: { in: ids },
+      isActive: true,
+      OR: [{ role: 'admin' }, { assignedCompanies: { some: { companyId } } }],
+    },
+  });
+  return count === ids.length;
+}

@@ -11,6 +11,7 @@ import { getStaffCompanyScope, isCompanyInScope } from '../../utils/staff-scope.
 import { requiredText, LIMITS } from '../../utils/validation.js';
 import { commonErrorResponses, successResponseSchema } from '../../utils/api-schema.js';
 import { t } from '../../i18n/index.js';
+import { areAllAssignable } from '../../utils/assignee.js';
 
 /**
  * Görev kapsamı — `Task`'ta `companyId` yoktur, şirkete `location → company`
@@ -217,6 +218,13 @@ export const taskRoutes: FastifyPluginAsyncZod = async (app) => {
       });
     }
 
+    // Atananlar görevin şirketine erişebilmeli: görev kapsamı atananı da içerdiği
+    // için şirket dışından biri atanınca o şirketin lokasyonu/görev içeriği (ve
+    // atama e-postası) kapsam dışındaki kişiye açılıyordu.
+    if (!(await areAllAssignable(app.prisma, body.assigneeIds, location.companyId))) {
+      return reply.status(400).send({ success: false, error: t(request, 'tasks.assigneeNotAllowed') });
+    }
+
     const task = await app.prisma.task.create({
       data: {
         title: body.title,
@@ -347,6 +355,14 @@ export const taskRoutes: FastifyPluginAsyncZod = async (app) => {
         return reply.status(400).send({ success: false, error: t(request, 'tasks.assigneesNotFound') });
       }
       newAssigneeIds = body.assigneeIds;
+    }
+
+    // Son atanan kümesi görevin (taşındıysa yeni) şirketine erişebilmeli.
+    if ((newAssigneeIds || body.locationId !== undefined) && effectiveCompanyId) {
+      const finalAssignees = newAssigneeIds ?? existing.assignees.map((a) => a.staffId);
+      if (finalAssignees.length && !(await areAllAssignable(app.prisma, finalAssignees, effectiveCompanyId))) {
+        return reply.status(400).send({ success: false, error: t(request, 'tasks.assigneeNotAllowed') });
+      }
     }
 
     const task = await app.prisma.$transaction(async (tx) => {

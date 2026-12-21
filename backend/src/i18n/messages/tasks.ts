@@ -1,5 +1,6 @@
 export const tasksMessages = {
   tr: {
+    'tasks.assigneeNotAllowed': 'Atanan personel bu şirkete erişemiyor',
     'tasks.notFound': 'Görev bulunamadı',
     'tasks.noAccess': 'Bu göreve erişim yetkiniz yok',
     'tasks.assigneesInvalid': 'Bazı atanan personeller bulunamadı veya aktif değil',
@@ -13,6 +14,7 @@ export const tasksMessages = {
     'tasks.commentNoPermission': 'Bu göreve yorum yapma yetkiniz yok',
   } as Record<string, string>,
   en: {
+    'tasks.assigneeNotAllowed': 'An assigned staff member cannot access this company',
     'tasks.notFound': 'Task not found',
     'tasks.noAccess': 'You do not have access to this task',
     'tasks.assigneesInvalid': 'Some assigned staff members were not found or are inactive',
