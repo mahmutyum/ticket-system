@@ -1,3 +1,20 @@
+# Konteyner sertleştirmesi (v1.4) — her servis yalnızca açılış hazırlığının
+# gerektirdiği Linux yetkilerini alır; hazırlık bitince süreç ayrıcalıksız
+# kullanıcıya düşer ve hiçbir yetkisi kalmaz. Listeler tahmin değil ölçümdür
+# (her servis bu bayraklarla açılıp yeniden başlatılarak denendi):
+#   CHOWN            : volume sahipliğinin servis kullanıcısına devri
+#   SETUID/SETGID    : root → servis kullanıcısı geçişi (su-exec/setpriv/gosu)
+#   DAC_READ_SEARCH  : devirden önce başka kullanıcıya ait 700 dizin/600 dosyaları
+#                      okuyabilmek (yoksa redis yeniden başlarken, proxy 600 anahtarı
+#                      okurken düşer)
+# no-new-privileges: setuid ikili dosyalarla yetki yükseltmeyi kapatır.
+# pids_limit: fork bombası ana makineyi tüketemesin.
+x-hardening: &hardening
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+
 services:
   backend:
     # image: yerel derlemeyi GHCR adıyla etiketler (docker compose push ile
@@ -28,6 +45,13 @@ services:
     networks:
       - app-network
     restart: unless-stopped
+    <<: *hardening
+    cap_add:
+      - CHOWN
+      - SETUID
+      - SETGID
+      - DAC_READ_SEARCH
+    pids_limit: 512
 
   frontend:
     image: ghcr.io/mahmutyum/ticket-system-frontend
@@ -57,6 +81,8 @@ services:
     networks:
       - app-network
     restart: unless-stopped
+    <<: *hardening
+    pids_limit: 256
 
   postgres:
     image: postgres:16-alpine
@@ -76,6 +102,14 @@ services:
     networks:
       - app-network
     restart: unless-stopped
+    <<: *hardening
+    cap_add:
+      - CHOWN
+      - SETUID
+      - SETGID
+      - FOWNER
+      - DAC_READ_SEARCH
+    pids_limit: 512
 
   # Otomatik yedekleme servisi (v1.2) — opsiyonel: `docker compose --profile backup up -d`.
   # Tetikleme backend zamanlayıcısından `backup` kuyruğuyla gelir; pg_dump + uploads
@@ -102,6 +136,17 @@ services:
     networks:
       - app-network
     restart: unless-stopped
+    <<: *hardening
+    cap_add:
+      - CHOWN
+      - SETUID
+      - SETGID
+      - FOWNER
+      # DAC_OVERRIDE (READ_SEARCH değil): giriş betiği her açılışta .env kopyasını
+      # yeniler; kopya önceki açılışta node'a devredildiği için üzerine yazmak
+      # yazma yetkisi de ister (yoksa konteyner yeniden başlatmada düşer).
+      - DAC_OVERRIDE
+    pids_limit: 256
     profiles:
       - backup
 
@@ -126,6 +171,13 @@ services:
     networks:
       - app-network
     restart: unless-stopped
+    <<: *hardening
+    cap_add:
+      - CHOWN
+      - SETUID
+      - SETGID
+      - DAC_READ_SEARCH
+    pids_limit: 256
 
   # Optional: built-in nginx proxy (use if NOT behind Coolify/NPM)
   # Activate with: docker compose --profile proxy up
@@ -156,9 +208,19 @@ services:
     networks:
       - app-network
     restart: unless-stopped
+    <<: *hardening
+    cap_add:
+      - CHOWN
+      - SETUID
+      - SETGID
+      - DAC_READ_SEARCH
+      - NET_BIND_SERVICE
+    pids_limit: 256
     profiles:
       - proxy
 
+  # pgadmin sertleştirme çapasını almaz: üçüncü taraf imajın açılış hazırlığı bu
+  # kısıtlarla denenmedi. Yalnızca --profile tools ile, 127.0.0.1'e bağlı açılır.
   pgadmin:
     # Major pin: `latest` yükseltmeler panel davranışını sessizce değiştirebiliyor.
     # Yeni major çıktığında bilinçli olarak yükselt.

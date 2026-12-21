@@ -1,12 +1,12 @@
 # GHCR'dan yayınlanan HAZIR imajlarla kurulum — kaynak klonlamaya gerek yok.
 #
 # Kullanım:
-#   VERSION=1.3.2 docker compose -f docker-compose.hub.yml up -d
+#   VERSION=1.4.0 docker compose -f docker-compose.hub.yml up -d
 #   # opsiyonel profiller: --profile backup (otomatik yedekleme), --profile proxy
 #   # (yerleşik nginx), --profile tools (pgadmin)
 #
 # Sürümler:
-#   VERSION=1.3.2  → belirli sürüm (önerilen)
+#   VERSION=1.4.0  → belirli sürüm (önerilen)
 #   VERSION=1.3    → aynı minor içindeki en son patch (otomatik güncelleme)
 #   (yok)          → :latest
 #
@@ -17,6 +17,23 @@
 # Migration'lar backend container'ı başlarken otomatik uygulanır
 # (`prisma migrate deploy`) — geri sarma desteklenmez; major sürümlerde
 # docs/installation.md'deki upgrade notlarını okuyun.
+
+# Konteyner sertleştirmesi (v1.4) — her servis yalnızca açılış hazırlığının
+# gerektirdiği Linux yetkilerini alır; hazırlık bitince süreç ayrıcalıksız
+# kullanıcıya düşer ve hiçbir yetkisi kalmaz. Listeler tahmin değil ölçümdür
+# (her servis bu bayraklarla açılıp yeniden başlatılarak denendi):
+#   CHOWN            : volume sahipliğinin servis kullanıcısına devri
+#   SETUID/SETGID    : root → servis kullanıcısı geçişi (su-exec/setpriv/gosu)
+#   DAC_READ_SEARCH  : devirden önce başka kullanıcıya ait 700 dizin/600 dosyaları
+#                      okuyabilmek (yoksa redis yeniden başlarken, proxy 600 anahtarı
+#                      okurken düşer)
+# no-new-privileges: setuid ikili dosyalarla yetki yükseltmeyi kapatır.
+# pids_limit: fork bombası ana makineyi tüketemesin.
+x-hardening: &hardening
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
 
 services:
   backend:
@@ -42,6 +59,13 @@ services:
     networks:
       - app-network
     restart: unless-stopped
+    <<: *hardening
+    cap_add:
+      - CHOWN
+      - SETUID
+      - SETGID
+      - DAC_READ_SEARCH
+    pids_limit: 512
 
   frontend:
     image: ghcr.io/mahmutyum/ticket-system-frontend:${VERSION:-latest}
@@ -67,6 +91,8 @@ services:
     networks:
       - app-network
     restart: unless-stopped
+    <<: *hardening
+    pids_limit: 256
 
   postgres:
     image: postgres:16-alpine
@@ -86,6 +112,14 @@ services:
     networks:
       - app-network
     restart: unless-stopped
+    <<: *hardening
+    cap_add:
+      - CHOWN
+      - SETUID
+      - SETGID
+      - FOWNER
+      - DAC_READ_SEARCH
+    pids_limit: 512
 
   backup:
     image: ghcr.io/mahmutyum/ticket-system-backup:${VERSION:-latest}
@@ -105,6 +139,17 @@ services:
     networks:
       - app-network
     restart: unless-stopped
+    <<: *hardening
+    cap_add:
+      - CHOWN
+      - SETUID
+      - SETGID
+      - FOWNER
+      # DAC_OVERRIDE (READ_SEARCH değil): giriş betiği her açılışta .env kopyasını
+      # yeniler; kopya önceki açılışta node'a devredildiği için üzerine yazmak
+      # yazma yetkisi de ister (yoksa konteyner yeniden başlatmada düşer).
+      - DAC_OVERRIDE
+    pids_limit: 256
     profiles:
       - backup
 
@@ -127,6 +172,13 @@ services:
     networks:
       - app-network
     restart: unless-stopped
+    <<: *hardening
+    cap_add:
+      - CHOWN
+      - SETUID
+      - SETGID
+      - DAC_READ_SEARCH
+    pids_limit: 256
 
   # Yerleşik nginx ters proxy (Coolify/NPM arkasında DEĞİLSE).
   nginx:
@@ -149,9 +201,19 @@ services:
     networks:
       - app-network
     restart: unless-stopped
+    <<: *hardening
+    cap_add:
+      - CHOWN
+      - SETUID
+      - SETGID
+      - DAC_READ_SEARCH
+      - NET_BIND_SERVICE
+    pids_limit: 256
     profiles:
       - proxy
 
+  # pgadmin sertleştirme çapasını almaz: üçüncü taraf imajın açılış hazırlığı bu
+  # kısıtlarla denenmedi. Yalnızca --profile tools ile, 127.0.0.1'e bağlı açılır.
   pgadmin:
     # Major pin: `latest` yükseltmeler panel davranışını sessizce değiştirebiliyor.
     image: dpage/pgadmin4:9

@@ -8,6 +8,10 @@ services:
       # .env'deki NODE_ENV=production'ı ezer: okunabilir log, açık hata
       # detayları ve CORS'ta localhost origin'leri.
       NODE_ENV: development
+    # Geliştirme imajı root çalışır ve ana makineden bağlanan kaynak dizinine
+    # (Linux'ta başka uid'ye ait) yazar: üretim yetki kümesi burada yetmez.
+    cap_add:
+      - DAC_OVERRIDE
     volumes:
       - ./backend/src:/app/src
       - ./backend/prisma:/app/prisma
@@ -22,6 +26,8 @@ services:
       dockerfile: Dockerfile.dev
     environment:
       VITE_API_PROXY_TARGET: http://backend:4000
+    cap_add:
+      - DAC_OVERRIDE
     volumes:
       - ./frontend/src:/app/src
       - ./frontend/index.html:/app/index.html
