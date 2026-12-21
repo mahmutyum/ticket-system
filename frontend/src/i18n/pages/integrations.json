@@ -51,7 +51,14 @@
     "noDeliveries": "Teslimat yok.",
     "attempts": "{{count}} deneme",
     "retry": "Yeniden dene",
-    "retryQueued": "Yeniden deneme sıraya alındı"
+    "retryQueued": "Yeniden deneme sıraya alındı",
+    "errors": {
+      "connection_failed": "Bağlantı kurulamadı (ağ, TLS ya da protokol hatası)",
+      "host_blocked": "Hedef adres engelli (iç ağ / ayrılmış adres)",
+      "timeout": "Zaman aşımı",
+      "authentication_failed": "Kimlik doğrulama başarısız",
+      "response_too_large": "Yanıt çok büyük"
+    }
   },
   "en": {
     "eyebrow": "Administration",
@@ -105,6 +112,13 @@
     "noDeliveries": "No deliveries.",
     "attempts": "{{count}} attempts",
     "retry": "Retry",
-    "retryQueued": "Retry queued"
+    "retryQueued": "Retry queued",
+    "errors": {
+      "connection_failed": "Connection failed (network, TLS or protocol error)",
+      "host_blocked": "Target address is blocked (internal / reserved address)",
+      "timeout": "Timed out",
+      "authentication_failed": "Authentication failed",
+      "response_too_large": "Response too large"
+    }
   }
 }

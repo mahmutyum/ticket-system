@@ -4,6 +4,8 @@ import { Client as LdapClient, Filter } from 'ldapts';
 import type Redis from 'ioredis';
 import type { LdapConfig, OidcConfig, SamlConfig } from './config.js';
 import type { SsoIdentity } from './resolve.js';
+import { createGuardedFetch } from '../../utils/guarded-fetch.js';
+import { config as appConfig } from '../../config/index.js';
 
 /**
  * Protokol adaptörleri — her biri sağlayıcıdan gelen yanıtı ortak `SsoIdentity`'ye çevirir.
@@ -32,7 +34,14 @@ export async function oidcConfiguration(cacheKey: string, cfg: OidcConfig, clien
   // openid-client yalnızca HTTPS'e izin verir. Düz HTTP yalnızca production DIŞINDA
   // (yerel Keycloak / test sunucusu) kabul edilir; production'da token'lar ağda açık gitmez.
   const insecure = issuer.protocol === 'http:' && process.env.NODE_ENV !== 'production';
-  const config = await oidc.discovery(issuer, cfg.clientId, clientSecret, undefined, insecure ? { execute: [oidc.allowInsecureRequests] } : undefined);
+  // Tüm OIDC istekleri (discovery, token, JWKS, userinfo) DNS sabitlemeli fetch'ten
+  // geçer: discovery belgesindeki uçlar da iç ağı/metadata'yı gösteremez.
+  const customFetch = createGuardedFetch({ allowPrivate: appConfig.ALLOW_PRIVATE_INTEGRATION_HOSTS, maxBytes: 512 * 1024, timeoutMs: 10_000 });
+  const config = await oidc.discovery(issuer, cfg.clientId, clientSecret, undefined, {
+    [oidc.customFetch]: customFetch,
+    ...(insecure ? { execute: [oidc.allowInsecureRequests] } : {}),
+  });
+  config[oidc.customFetch] = customFetch;
   oidcCache.set(cacheKey, { config, at: Date.now() });
   return config;
 }

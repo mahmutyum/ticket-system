@@ -269,7 +269,26 @@ describe('runMailFetch', () => {
     const { prisma, mailboxUpdate } = fetchPrisma();
     const summary = await runMailFetch(prisma, NOW, { ...deps, createSource: () => source });
     expect(summary.failedMailboxes).toBe(1);
-    expect(mailboxUpdate).toHaveBeenCalledWith({ where: { id: 'mb-1' }, data: { lastFetchAt: NOW, lastError: 'auth failed' } });
+    // IMAP: ham hata metni (iç ağ adres/port ayrıntısı) saklanmaz, yalnızca genel özet.
+    expect(mailboxUpdate).toHaveBeenCalledWith({ where: { id: 'mb-1' }, data: { lastFetchAt: NOW, lastError: 'connection_failed' } });
     expect(source.close).toHaveBeenCalled();
+  });
+
+  it('IMAP kimlik doğrulama hatası ayırt edilir, ağ ayrıntısı sızmaz', async () => {
+    const source = {
+      fetchUnread: vi.fn(async () => { throw Object.assign(new Error('connect ECONNREFUSED 10.0.0.5:143'), { authenticationFailed: false }); }),
+      markProcessed: vi.fn(),
+      close: vi.fn(async () => undefined),
+    };
+    const { prisma, mailboxUpdate } = fetchPrisma();
+    await runMailFetch(prisma, NOW, { ...deps, createSource: () => source });
+    const data = (mailboxUpdate.mock.calls[0] as unknown as [{ data: { lastError: string } }])[0].data;
+    expect(data.lastError).toBe('connection_failed');
+    expect(data.lastError).not.toContain('10.0.0.5');
+
+    const authSource = { ...source, fetchUnread: vi.fn(async () => { throw Object.assign(new Error('Command failed'), { authenticationFailed: true }); }) };
+    const second = fetchPrisma();
+    await runMailFetch(second.prisma, NOW, { ...deps, createSource: () => authSource });
+    expect(second.mailboxUpdate).toHaveBeenCalledWith({ where: { id: 'mb-1' }, data: { lastFetchAt: NOW, lastError: 'authentication_failed' } });
   });
 });

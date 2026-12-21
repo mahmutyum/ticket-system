@@ -1,6 +1,7 @@
 import { Priority, TicketStatus } from '../config/constants.js';
 import { MailboxProvider, type CompanyMailbox, type PrismaClient } from '../generated/prisma/client.js';
 import { assertIntegrationHost } from '../utils/net-guard.js';
+import { integrationErrorSummary } from '../utils/guarded-fetch.js';
 import { config } from '../config/index.js';
 import { extractTicketNumber, parseMail, senderAddress, type ParsedMail } from '../services/mail/parse.js';
 import { createMailSource, isMailboxConfigured } from '../services/mail/mailbox.js';
@@ -238,7 +239,15 @@ export async function runMailFetch(prisma: PrismaClient, now: Date, deps: MailFe
       summary.failedMailboxes++;
       await prisma.companyMailbox.update({
         where: { id: mailbox.id },
-        data: { lastFetchAt: now, lastError: truncate(err instanceof Error ? err.message : String(err), 500) },
+        // IMAP hedefi yöneticinin yazdığı host'tur: ham hata (ECONNREFUSED 10.0.0.5:143,
+        // TLS/protokol ayrıntısı) saklanırsa posta kutusu listesi iç ağ port tarayıcısına
+        // dönüşür. M365/Gmail sabit sağlayıcı uçlarıdır; ayrıntıları teşhis için kalır.
+        data: {
+          lastFetchAt: now,
+          lastError: mailbox.provider === MailboxProvider.imap
+            ? integrationErrorSummary(err)
+            : truncate(err instanceof Error ? err.message : String(err), 500),
+        },
       });
     } finally {
       await source?.close().catch(() => undefined);

@@ -116,7 +116,7 @@ export default function IntegrationsPage() {
     const d = res.data.data as Delivery;
     setSelected(hook.id);
     if (d.status === 'success') toast.success(t('integrations.testOk', { code: d.statusCode }));
-    else toast.error(t('integrations.testFailed', { error: d.error ?? '' }));
+    else toast.error(t('integrations.testFailed', { error: d.error ? t(`integrations.errors.${d.error}`, { defaultValue: d.error }) : '' }));
   });
 
   const rotate = (hook: Webhook) => action(async () => {
@@ -230,7 +230,7 @@ export default function IntegrationsPage() {
                 <td className="px-4 py-3 text-xs">{companyName(hook.companyId)}</td>
                 <td className="px-4 py-3 text-xs">
                   {!hook.isActive ? <span className="text-muted">{t('integrations.inactive')}</span>
-                    : hook.lastError ? <span className="text-red-600" title={hook.lastError}>{t('integrations.lastFailed')}</span>
+                    : hook.lastError ? <span className="text-red-600" title={t(`integrations.errors.${hook.lastError}`, { defaultValue: hook.lastError })}>{t('integrations.lastFailed')}</span>
                       : hook.lastDeliveredAt ? <span className="text-green-700 dark:text-green-300">{new Date(hook.lastDeliveredAt).toLocaleString(dateLocale())}</span>
                         : <span className="text-muted">—</span>}
                 </td>
@@ -268,7 +268,7 @@ export default function IntegrationsPage() {
                   <span className="text-muted">{new Date(d.createdAt).toLocaleString(dateLocale())} · {t('integrations.attempts', { count: d.attempts })}</span>
                 </span>
                 <span className="flex items-center gap-2">
-                  {d.error && <span className="max-w-xs truncate text-red-600" title={d.error}>{d.error}</span>}
+                  {d.error && <span className="max-w-xs truncate text-red-600" title={d.error}>{t(`integrations.errors.${d.error}`, { defaultValue: d.error })}</span>}
                   {d.status === 'failed' && (
                     <button className="btn-secondary !px-2 !py-1 text-xs" onClick={() => void action(() => api.post(`/webhooks/deliveries/${d.id}/retry`), t('integrations.retryQueued'))}>
                       {t('integrations.retry')}

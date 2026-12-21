@@ -235,12 +235,18 @@ export function isPrivateNetworkAddress(ip: string): boolean {
  * Bilinçli bir tercih: açıldığında admin, aynı ağdaki iç servislere (ör. Docker ağındaki
  * veritabanı) bağlantı denetleyebilir. Yalnızca iç ağ entegrasyonu gerekiyorsa açılmalı.
  */
+/** Çözülmüş bir adresin entegrasyon hedefi olarak kabul edilip edilmediği. */
+export function isAllowedIntegrationAddress(ip: string, allowPrivate: boolean): boolean {
+  if (!isBlockedAddress(ip)) return true;
+  return allowPrivate && isPrivateNetworkAddress(ip);
+}
+
 export async function assertIntegrationHost(host: string, allowPrivate: boolean): Promise<void> {
   if (!allowPrivate) return assertPublicHost(host);
   const trimmed = host.trim();
   if (!trimmed) throw new BlockedHostError(host);
   const check = (ip: string) => {
-    if (isBlockedAddress(ip) && !isPrivateNetworkAddress(ip)) throw new BlockedHostError(host);
+    if (!isAllowedIntegrationAddress(ip, true)) throw new BlockedHostError(host);
   };
   if (isIP(trimmed)) return check(trimmed);
   let results: Array<{ address: string }>;

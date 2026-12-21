@@ -2,6 +2,7 @@ import { WebhookKind, type Prisma, type PrismaClient } from '../../generated/pri
 import { config } from '../../config/index.js';
 import { decrypt } from '../../utils/crypto.js';
 import { assertIntegrationHost } from '../../utils/net-guard.js';
+import { createGuardedFetch, integrationErrorSummary } from '../../utils/guarded-fetch.js';
 import { signBody, slackBody, teamsBody, type WebhookEvent, type WebhookPayload, type WebhookTicket } from './format.js';
 
 /**
@@ -101,7 +102,8 @@ export function buildRequest(kind: WebhookKind, url: string, secret: string | nu
 export async function deliverWebhook(
   prisma: PrismaClient,
   deliveryId: string,
-  fetchImpl: typeof fetch = fetch,
+  // DNS sabitlemeli: denetlenen adres ile bağlanılan adres aynıdır (rebinding).
+  fetchImpl: typeof fetch = createGuardedFetch({ allowPrivate: config.ALLOW_PRIVATE_INTEGRATION_HOSTS, maxBytes: 64 * 1024 }),
 ): Promise<void> {
   const delivery = await prisma.webhookDelivery.findUnique({ where: { id: deliveryId }, include: { webhook: true } });
   if (!delivery || !delivery.webhook.isActive) return;
@@ -127,7 +129,9 @@ export async function deliverWebhook(
     });
     await prisma.webhook.update({ where: { id: hook.id }, data: { lastDeliveredAt: now, lastError: null } });
   } catch (err) {
-    const message = (err instanceof Error ? err.message : String(err)).slice(0, 300);
+    // Ham hata (ECONNREFUSED 10.0.0.5:8080 vb.) saklanmaz — test ucu ve teslimat
+    // listesi bunu yöneticiye döndürür; iç ağ port taramasına dönüşür.
+    const message = integrationErrorSummary(err);
     await prisma.webhookDelivery.update({
       where: { id: delivery.id },
       data: {

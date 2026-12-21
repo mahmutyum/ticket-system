@@ -338,7 +338,7 @@ export function MailboxModal({ companyId, companyName, onClose }: { companyId: s
                     <dt className="text-muted">{t('companyMgmt.mailbox.lastFetch')}</dt>
                     <dd>{mailbox.lastFetchAt ? new Date(mailbox.lastFetchAt).toLocaleString(dateLocale()) : '—'}</dd>
                   </div>
-                  {mailbox.lastError && <dd className="rounded-inset bg-red-50 p-2 text-red-700 dark:bg-red-500/10 dark:text-red-300">{mailbox.lastError}</dd>}
+                  {mailbox.lastError && <dd className="rounded-inset bg-red-50 p-2 text-red-700 dark:bg-red-500/10 dark:text-red-300">{t(`integrations.errors.${mailbox.lastError}`, { defaultValue: mailbox.lastError })}</dd>}
                 </dl>
               )}
 
