@@ -1,3 +1,4 @@
+import { encrypt } from '../../src/utils/crypto.js';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { buildTestApp } from '../helpers/app.js';
 
@@ -17,7 +18,7 @@ vi.mock('../../src/jobs/queue.js', () => ({
 
 const TICKET = {
   id: 't1', ticketNumber: 'TKT-2026-00001', createdByEmail: 'user@co.com', locale: 'tr',
-  companyId: 'co-1', accessToken: 'secret-token', accessTokenExpiresAt: null,
+  companyId: 'co-1', accessTokenEnc: encrypt('secret-token'), accessTokenExpiresAt: null,
 };
 
 async function makeApp(found: any, counter = 1) {

@@ -48,6 +48,8 @@ const staffListSchema = staffMutationSchema.extend({
   avatarUrl: z.string().nullable(),
   /** Hesap bir kurumsal kimliğe (SSO) bağlı mı — kimlik ayrıntısı dönmez. */
   ssoLinked: z.boolean(),
+  /** MFA durumu — admin, zorunluluğu açmadan önce kimin eksik olduğunu görebilsin. */
+  mfaEnabled: z.boolean(),
   createdAt: z.date(),
   _count: z.object({ assignedTickets: z.number().int().nonnegative() }),
   assignedCompanies: z.array(z.object({
@@ -135,6 +137,7 @@ export const staffRoutes: FastifyPluginAsyncZod = async (app) => {
         avatarUrl: true,
         createdAt: true,
         identityProviderId: true,
+        mfaEnabled: true,
         _count: { select: { assignedTickets: true } },
         assignedCompanies: {
           select: { companyId: true, company: { select: { name: true } } },
@@ -311,6 +314,40 @@ export const staffRoutes: FastifyPluginAsyncZod = async (app) => {
     await createAuditLog({
       entityType: 'staff', entityId: id, action: 'sso_link_approved',
       changes: { ttlSeconds: LINK_APPROVAL_TTL_SECONDS },
+      performedBy: request.staffUser!.email, ipAddress: request.headers['x-real-ip'] as string,
+    });
+    reply.send({ success: true });
+  });
+
+  /**
+   * MFA sıfırlama (admin) — telefonunu VE kurtarma kodlarını kaybeden personel için.
+   *
+   * Eskiden tek yol veritabanına elle müdahaleydi. Sıfırlama ikinci faktörü kaldırdığı
+   * için bir yetki değişikliğidir: tüm oturumlar kapatılır ve işlem denetlenir. Admin
+   * kendi MFA'sını buradan sıfırlayamaz (parola + kod isteyen /auth/staff/mfa/disable
+   * yolunu kullanmalı) — çalınan bir admin oturumu kendi ikinci faktörünü düşüremesin.
+   */
+  app.post('/:id/mfa/reset', {
+    preValidation: [app.requireRole('admin')],
+    schema: {
+      params: idParamsSchema,
+      tags: ['Staff'],
+      summary: 'Personelin MFA kurulumunu sıfırlar',
+      response: { 200: successResponseSchema, ...commonErrorResponses },
+    },
+  }, async (request, reply) => {
+    const { id } = request.params;
+    if (id === request.staffUser!.id) {
+      return reply.status(400).send({ success: false, error: t(request, 'staff.mfaResetSelf') });
+    }
+    const staff = await app.prisma.staff.findUnique({ where: { id }, select: { id: true, mfaEnabled: true } });
+    if (!staff) return reply.status(404).send({ success: false, error: t(request, 'staff.notFound') });
+    await app.prisma.staff.update({ where: { id }, data: { mfaEnabled: false, mfaSecretEnc: null, mfaRecoveryCodes: [] } });
+    await invalidateAccessTokens(app.redis, id);
+    await deleteAllSessions(app, id);
+    await createAuditLog({
+      entityType: 'staff', entityId: id, action: 'mfa_reset_by_admin',
+      changes: { wasEnabled: staff.mfaEnabled },
       performedBy: request.staffUser!.email, ipAddress: request.headers['x-real-ip'] as string,
     });
     reply.send({ success: true });

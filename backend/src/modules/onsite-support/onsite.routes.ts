@@ -72,7 +72,7 @@ export const onsiteRoutes: FastifyPluginAsyncZod = async (app) => {
 
     const ticket = await app.prisma.ticket.findUnique({
       where: { id: body.ticketId },
-      select: { id: true, companyId: true, createdByEmail: true, accessToken: true, locale: true, createdBy: { select: { fullName: true } } },
+      select: { id: true, companyId: true, createdByEmail: true, locale: true, createdBy: { select: { fullName: true } } },
     });
 
     if (!ticket) {
@@ -262,7 +262,7 @@ export const onsiteRoutes: FastifyPluginAsyncZod = async (app) => {
     if (body.scheduledAt || body.status === 'cancelled') {
       const ticket = await app.prisma.ticket.findUnique({
         where: { id: onsite.ticket.id },
-        select: { companyId: true, createdByEmail: true, accessToken: true, locale: true, createdBy: { select: { fullName: true } } },
+        select: { companyId: true, createdByEmail: true, locale: true, createdBy: { select: { fullName: true } } },
       });
 
       if (ticket) {

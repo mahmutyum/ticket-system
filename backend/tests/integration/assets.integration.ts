@@ -1,3 +1,4 @@
+import { hashAccessToken } from '../../src/utils/access-token.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
@@ -52,7 +53,7 @@ describe('varlıklar — gerçek veritabanı', () => {
       method: 'POST', url: '/tickets',
       payload: { companyId, locationId: category.company!.locations[0].id, categoryId: category.id, customFields: await requiredCustomFields(prisma, companyId), email: `asset-${Date.now()}@${domain}`, fullName: 'Varlık Test', phone: '05551112233', subject: 'Laptop açılmıyor', description: 'Güç tuşuna basınca tepki yok' },
     });
-    const ticket = await prisma.ticket.findUniqueOrThrow({ where: { accessToken: created.json().data.accessToken } });
+    const ticket = await prisma.ticket.findUniqueOrThrow({ where: { accessTokenHash: hashAccessToken(created.json().data.accessToken) } });
     const own = await prisma.asset.findUniqueOrThrow({ where: { companyId_tag: { companyId, tag: `${prefix}-1` } } });
     const foreign = await prisma.asset.create({ data: { companyId: otherCompanyId, tag: `${prefix}-X`, name: 'Başka', assetType: 'Laptop' } });
 

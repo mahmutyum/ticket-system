@@ -1,3 +1,5 @@
+import { FakeRedis } from '../helpers/fake-redis.js';
+import { grantStepUp, REVEAL_LIMIT } from '../../src/modules/auth/step-up.js';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { StaffRole } from '../../src/generated/prisma/client.js';
 import { buildTestApp, authHeader, scopeStub } from '../helpers/app.js';
@@ -31,7 +33,7 @@ const ENTRIES: Record<string, any> = {
 };
 
 /** it_manager 'co-1'e atanmış; 'co-9' ve global kapsam dışı. */
-function makeApp(scope: string[]) {
+function makeApp(scope: string[], opts: { redis?: any } = {}) {
   // Argüman tipi açıkça verilir — `vi.fn(async () => [])` çağrıyı argümansız
   // çıkarır ve `mock.calls[0][0]` tip hatası olur.
   const findMany = vi.fn<(args: { where: unknown }) => Promise<unknown[]>>(async () => []);
@@ -45,7 +47,10 @@ function makeApp(scope: string[]) {
       delete: async () => ({}),
     },
   };
-  const app = buildTestApp(prisma);
+  // Varsayılan: oturum step-up kanıtı taşıyor (`stepup:*`). Kanıtsız / tavan aşımı
+  // durumları aşağıdaki ayrı testlerde, kendi Redis taklidiyle sınanır.
+  const redis = opts.redis ?? { get: async (key: string) => (key.startsWith('stepup:') ? '1' : null), incr: async () => 1, expire: async () => 1 };
+  const app = buildTestApp(prisma, redis);
   return { app, prisma, findMany };
 }
 
@@ -173,6 +178,51 @@ describe('GET /credentials/:id/reveal — şifre çözme', () => {
     await app.inject({ method: 'GET', url: '/credentials/c-mine/reveal', headers: authHeader(StaffRole.it_manager) });
     expect(auditCreate).toHaveBeenCalledOnce();
     expect(auditCreate.mock.calls[0][0].data.action).toBe('credential_reveal');
+  });
+});
+
+describe('GET /credentials/:id/reveal — step-up ve tavan (v1.4)', () => {
+  it('step-up kanıtı olmayan oturum 403 step_up_required alır; şifre dönmez, audit yazılmaz', async () => {
+    const { app } = makeApp(['co-1'], { redis: new FakeRedis() });
+    await withRoutes(app);
+    const res = await app.inject({ method: 'GET', url: '/credentials/c-mine/reveal', headers: authHeader(StaffRole.it_manager) });
+    expect(res.statusCode).toBe(403);
+    expect(res.json().code).toBe('step_up_required');
+    expect(res.payload).not.toContain('s1');
+    expect(auditCreate).not.toHaveBeenCalled();
+  });
+
+  it('kanıt OTURUMA bağlıdır: başka oturumun (sid) kanıtı geçmez', async () => {
+    const redis = new FakeRedis();
+    await grantStepUp(redis as any, 'staff-1', 'baska-oturum');
+    const { app } = makeApp(['co-1'], { redis });
+    await withRoutes(app);
+    const res = await app.inject({ method: 'GET', url: '/credentials/c-mine/reveal', headers: authHeader(StaffRole.it_manager) });
+    expect(res.statusCode).toBe(403);
+  });
+
+  it('kapsam dışı kayıtta step-up istenmez — doğrudan reddedilir', async () => {
+    const { app } = makeApp(['co-1'], { redis: new FakeRedis() });
+    await withRoutes(app);
+    const res = await app.inject({ method: 'GET', url: '/credentials/c-other/reveal', headers: authHeader(StaffRole.it_manager) });
+    expect(res.statusCode).toBe(403);
+    expect(res.json().code).toBeUndefined();
+  });
+
+  it(`kişi başına ${REVEAL_LIMIT} görüntülemeden sonra 429 döner ve aşım bir kez denetlenir`, async () => {
+    const redis = new FakeRedis();
+    await grantStepUp(redis as any, 'staff-1', 'test-session');
+    const { app } = makeApp(['co-1'], { redis });
+    await withRoutes(app);
+    const reveal = () => app.inject({ method: 'GET', url: '/credentials/c-mine/reveal', headers: authHeader(StaffRole.it_manager) });
+    for (let i = 0; i < REVEAL_LIMIT; i++) expect((await reveal()).statusCode).toBe(200);
+    auditCreate.mockClear();
+    const blocked = await reveal();
+    expect(blocked.statusCode).toBe(429);
+    expect(blocked.payload).not.toContain('s1');
+    await reveal();
+    expect(auditCreate).toHaveBeenCalledOnce();
+    expect(auditCreate.mock.calls[0][0].data.action).toBe('credential_reveal_throttled');
   });
 });
 

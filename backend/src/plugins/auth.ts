@@ -6,6 +6,7 @@ import type { StringValue } from 'ms';
 import type { StaffRole } from '../generated/prisma/client.js';
 import type { Redis } from 'ioredis';
 import { config } from '../config/index.js';
+import { isMfaRequiredForRole } from '../services/system-settings.js';
 
 /** Token türü — access ve refresh AYRIMI bu claim'e dayanır, secret'a değil. */
 export type TokenType = 'access' | 'refresh';
@@ -33,11 +34,24 @@ export interface JwtPayload {
   sid: string;
   /** Yalnızca refresh: oturumun açıldığı an (epoch sn) — mutlak ömür bundan sayılır. */
   sst?: number;
+  /**
+   * Oturum ikinci faktörü karşılıyor mu (v1.4): hesapta TOTP etkin YA DA oturum,
+   * MFA'yı kendisi uygulayan bir IdP (OIDC/SAML) üzerinden açıldı. MFA'nın zorunlu
+   * olduğu rollerde bu `true` değilse yalnızca MFA kurulum uçlarına izin verilir.
+   * Eski (claim'siz) token'lar `false` sayılır.
+   */
+  mfa?: boolean;
+  /** Yalnızca refresh: oturum IdP üzerinden açıldı — yenilemede `mfa` buradan türetilir. */
+  sso?: boolean;
   /** jsonwebtoken tarafından eklenir (saniye). */
   iat?: number;
 }
 
 declare module 'fastify' {
+  interface FastifyContextConfig {
+    /** MFA zorunlu olup henüz kurulmamışken de erişilebilen uç (kurulum, çıkış, parola). */
+    allowWithoutMfa?: boolean;
+  }
   interface FastifyInstance {
     authenticate: (request: FastifyRequest, reply: FastifyReply) => Promise<void>;
     authenticateOptional: (request: FastifyRequest, reply: FastifyReply) => Promise<void>;
@@ -123,6 +137,17 @@ const authPluginFn: FastifyPluginAsync = async (app) => {
       // Rol/durum değişmiş — istemci refresh yapıp taze bir token alacak.
       return reply.status(401).send({ success: false, error: 'Oturum yenilenmeli' });
     }
+    // MFA zorunluluğu (v1.4). Kontrol SUNUCUDA yapılır: istemcinin kullanıcıyı kurulum
+    // sayfasına yönlendirmesi yalnızca kolaylıktır, API'yi doğrudan çağıran biri için
+    // koruma burasıdır. Ayar yalnızca `mfa` claim'i olmayan oturumlar için okunur.
+    if (!payload.mfa && !request.routeOptions.config.allowWithoutMfa
+      && (await isMfaRequiredForRole(app.prisma, payload.role))) {
+      return reply.status(403).send({
+        success: false,
+        code: 'mfa_setup_required',
+        error: 'Bu rol için iki adımlı doğrulama (MFA) zorunlu. Lütfen hesabınızda MFA kurun.',
+      });
+    }
     request.staffUser = payload;
   });
 
@@ -132,7 +157,8 @@ const authPluginFn: FastifyPluginAsync = async (app) => {
     if (!token) return;
     try {
       const payload = verifyAccessToken(token);
-      if (await isFresh(payload)) {
+      // MFA'sı eksik zorunlu-rol oturumu burada personel sayılmaz (anonim gibi davranır).
+      if ((await isFresh(payload)) && (payload.mfa || !(await isMfaRequiredForRole(app.prisma, payload.role)))) {
         request.staffUser = payload;
       }
     } catch {
@@ -164,17 +190,18 @@ export function newSessionId(): string {
 
 /** Access + refresh token çifti üretir. */
 export function generateTokens(
-  payload: { id: string; email: string; role: StaffRole },
+  payload: { id: string; email: string; role: StaffRole; mfa: boolean; sso?: boolean },
   sid: string,
   /** Oturumun açıldığı an (epoch sn). Rotasyonda taşınır — mutlak ömür bundan sayılır. */
   sessionStart: number = Math.floor(Date.now() / 1000),
 ) {
-  const accessToken = jwt.sign({ ...payload, type: 'access', sid }, config.JWT_SECRET, {
+  const { sso, ...claims } = payload;
+  const accessToken = jwt.sign({ ...claims, type: 'access', sid }, config.JWT_SECRET, {
     expiresIn: config.ACCESS_TOKEN_EXPIRY as StringValue,
   });
   // jti: aynı saniyede döndürülen iki refresh token birebir aynı olmasın — yeniden
   // kullanım tespiti eski ile yeni token'ı ayırt edebilmeli.
-  const refreshToken = jwt.sign({ ...payload, type: 'refresh', sid, sst: sessionStart, jti: nanoid(12) }, config.JWT_REFRESH_SECRET, {
+  const refreshToken = jwt.sign({ ...claims, ...(sso && { sso: true }), type: 'refresh', sid, sst: sessionStart, jti: nanoid(12) }, config.JWT_REFRESH_SECRET, {
     expiresIn: config.REFRESH_TOKEN_EXPIRY as StringValue,
   });
   return { accessToken, refreshToken };

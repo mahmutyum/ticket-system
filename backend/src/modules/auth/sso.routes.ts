@@ -28,7 +28,7 @@ import {
 import { resolveSsoStaff, type SsoIdentity } from '../../services/sso/resolve.js';
 import { consumeSsoLinkApproval } from '../../services/sso/link-approval.js';
 import { createMfaChallenge, isMfaLocked } from './mfa.js';
-import { getAuthSettings } from '../../services/system-settings.js';
+import { getAuthSettings, invalidateAuthSettingsCache } from '../../services/system-settings.js';
 import { commonErrorResponses, errorResponseSchema, successResponseSchema } from '../../utils/api-schema.js';
 import { decrypt, encrypt } from '../../utils/crypto.js';
 import { assertIntegrationHost, BlockedHostError } from '../../utils/net-guard.js';
@@ -177,7 +177,9 @@ export const ssoRoutes: FastifyPluginAsyncZod = async (app) => {
       if (await isMfaLocked(app.redis, result.staff.id)) return { error: 'mfa_locked' as const };
       return { data: { mfaRequired: true as const, challenge: await createMfaChallenge(app.redis, result.staff.id) } };
     }
-    return { data: await issueSession(app, reply, result.staff) };
+    // OIDC/SAML: ikinci faktör IdP'de — oturum MFA zorunluluğunu karşılar. LDAP
+    // (requireLocalMfa) yalnızca parola doğrular; orada yerel TOTP kuralı geçerlidir.
+    return { data: await issueSession(app, reply, result.staff, { mfaDelegated: !opts.requireLocalMfa }) };
   }
 
   // ==================== PUBLIC ====================
@@ -483,6 +485,11 @@ export const ssoRoutes: FastifyPluginAsyncZod = async (app) => {
       const active = await app.prisma.identityProvider.count({ where: { isActive: true } });
       if (active === 0) return reply.status(400).send({ success: false, error: t(request, 'auth.sso_no_active_provider') });
     }
+    // Admin kendi rolünü MFA'sız hâlde zorunlu kılarsa kendini kurulum ekranına kilitler;
+    // kurtarılabilir ama şaşırtıcıdır — önce kendi hesabında MFA kurması istenir.
+    if (request.body.mfaRequiredRoles.includes('admin') && !request.staffUser!.mfa) {
+      return reply.status(400).send({ success: false, error: t(request, 'auth.mfa_required_roles_lockout') });
+    }
     await app.prisma.systemSetting.upsert({
       where: { key: 'auth' },
       create: { key: 'auth', value: request.body },
@@ -492,6 +499,7 @@ export const ssoRoutes: FastifyPluginAsyncZod = async (app) => {
       entityType: 'system_setting', entityId: 'auth', action: 'update', changes: request.body,
       performedBy: request.staffUser!.email, ipAddress: ip(request),
     });
+    invalidateAuthSettingsCache();
     reply.send({ success: true, data: request.body });
   });
 };

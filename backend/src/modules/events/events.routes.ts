@@ -1,3 +1,4 @@
+import { hashAccessToken } from '../../utils/access-token.js';
 import { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { nanoid } from 'nanoid';
 import { addClient, canAcceptClient, getClientCount, SseSessionEnded } from '../../services/sse.service.js';
@@ -107,7 +108,7 @@ export const eventRoutes: FastifyPluginAsyncZod = async (app) => {
     const { accessToken } = request.params;
 
     const ticket = await app.prisma.ticket.findUnique({
-      where: { accessToken },
+      where: { accessTokenHash: hashAccessToken(accessToken) },
       select: { id: true, accessTokenExpiresAt: true },
     });
 
@@ -116,12 +117,12 @@ export const eventRoutes: FastifyPluginAsyncZod = async (app) => {
     }
 
     const ip = (request.headers['x-real-ip'] as string) || request.ip;
-    if (!canAcceptClient({ ip, ticketAccessToken: accessToken })) {
+    if (!canAcceptClient({ ip, ticketId: ticket.id })) {
       return reply.status(429).send({ success: false, error: t(request, 'events.too_many_connections') });
     }
 
-    const clientId = addClient(reply, 'public', { ticketAccessToken: accessToken, ip });
-    app.log.info(`SSE public client connected: ${clientId} for ticket ${accessToken.substring(0, 8)}...`);
+    const clientId = addClient(reply, 'public', { ticketId: ticket.id, ip });
+    app.log.info(`SSE public client connected: ${clientId} for ticket ${ticket.id}`);
 
     return reply;
   });

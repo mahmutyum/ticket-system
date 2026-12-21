@@ -1,4 +1,4 @@
-import { Routes, Route, Navigate } from 'react-router-dom';
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import PublicLayout from './components/layout/PublicLayout';
@@ -33,6 +33,7 @@ const KbPage = lazy(() => import('./pages/public/kb/KbPage'));
 const MyTicketsPage = lazy(() => import('./pages/public/my/MyTicketsPage'));
 const KbManagementPage = lazy(() => import('./pages/staff/KbManagementPage'));
 const AssetsPage = lazy(() => import('./pages/staff/AssetsPage'));
+const AuditLogPage = lazy(() => import('./pages/staff/AuditLogPage'));
 
 function PageLoader() {
   const { t } = useTranslation();
@@ -43,8 +44,14 @@ function ProtectedRoute({ children, allowedRoles }: {
   children: React.ReactNode; 
   allowedRoles?: string[] 
 }) {
-  const { isAuthenticated, user } = useAuthStore();
+  const { isAuthenticated, user, mfaSetupRequired } = useAuthStore();
+  const location = useLocation();
   if (!isAuthenticated) return <Navigate to="/staff/login" replace />;
+  // Rol için MFA zorunlu ve kurulmamış: sunucu diğer uçları zaten 403 ile reddeder;
+  // kullanıcıyı boş/hatalı sayfalarda bırakmak yerine kuruluma götür.
+  if (mfaSetupRequired && location.pathname !== '/staff/account') {
+    return <Navigate to="/staff/account" replace />;
+  }
   if (allowedRoles && user && !allowedRoles.includes(user.role)) {
     return <Navigate to="/staff" replace />;
   }
@@ -175,6 +182,14 @@ export default function App() {
             element={
               <ProtectedRoute allowedRoles={['admin']}>
                 <BackupsPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="audit-log"
+            element={
+              <ProtectedRoute allowedRoles={['admin']}>
+                <AuditLogPage />
               </ProtectedRoute>
             }
           />

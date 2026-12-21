@@ -97,6 +97,8 @@ export const ENCRYPTED_FIELDS: ReadonlyArray<{ model: string; fields: string[]; 
   { model: 'identityProvider', fields: ['secretEnc'] },
   { model: 'webhook', fields: ['urlEnc', 'secretEnc'] },
   { model: 'backupTarget', fields: ['configEnc'] },
+  { model: 'ticket', fields: ['accessTokenEnc'] },
+  { model: 'auditChainState', fields: ['keyEnc'] },
 ];
 
 type Delegate = {

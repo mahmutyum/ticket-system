@@ -1,3 +1,4 @@
+import { sealAccessToken } from '../src/utils/access-token.js';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient, Priority, TaskStatus, TicketStatus } from '../src/generated/prisma/client.js';
 import { encrypt } from '../src/utils/crypto.js';
@@ -112,7 +113,7 @@ async function main() {
         createdByEmail: email, createdByUserId: user.id, assignedToId: assigned.id,
         subject: ticketSubjects[index % ticketSubjects.length],
         description: `Bu kayıt arayüz ve rapor ekranlarını değerlendirmek için üretilmiş sentetik demo talebidir. Senaryo sıra numarası: ${index + 1}.`,
-        priority, status, accessToken: `demo-access-token-${String(index + 1).padStart(4, '0')}`,
+        priority, status, ...sealAccessToken(`demo-access-token-${String(index + 1).padStart(4, '0')}`),
         createdAt, firstRespondedAt: respondedAt, resolvedAt,
         closedAt: status === TicketStatus.closed ? resolvedAt : null,
         slaResponseDue: new Date(createdAt.getTime() + 60 * 60_000),

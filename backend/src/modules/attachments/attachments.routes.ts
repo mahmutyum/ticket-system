@@ -1,3 +1,4 @@
+import { accessTokenMatches } from '../../utils/access-token.js';
 import { FastifyPluginAsync } from 'fastify';
 import { readFileStream } from '../../services/storage.service.js';
 import { getStaffCompanyScope, isCompanyInScope } from '../../utils/staff-scope.js';
@@ -39,7 +40,7 @@ export const attachmentRoutes: FastifyPluginAsync = async (app) => {
         filePath: true,
         mimeType: true,
         ticket: {
-          select: { companyId: true, accessToken: true, accessTokenExpiresAt: true },
+          select: { companyId: true, accessTokenHash: true, accessTokenExpiresAt: true },
         },
       },
     });
@@ -55,7 +56,7 @@ export const attachmentRoutes: FastifyPluginAsync = async (app) => {
       const expired =
         attachment.ticket.accessTokenExpiresAt !== null &&
         attachment.ticket.accessTokenExpiresAt < new Date();
-      allowed = attachment.ticket.accessToken === token && !expired;
+      allowed = accessTokenMatches(attachment.ticket.accessTokenHash, token) && !expired;
     }
 
     if (!allowed) {

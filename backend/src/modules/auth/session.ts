@@ -2,6 +2,8 @@ import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { Staff } from '../../generated/prisma/client.js';
 import { config } from '../../config/index.js';
 import { generateTokens, newSessionId, refreshKey } from '../../plugins/auth.js';
+import { isMfaRequiredForRole } from '../../services/system-settings.js';
+import { grantStepUp } from './step-up.js';
 
 /** Refresh oturum anahtarının Redis TTL'i — JWT ömrüyle (REFRESH_TOKEN_EXPIRY) aynı. */
 export const REFRESH_TTL_SECONDS = config.REFRESH_TOKEN_TTL_SECONDS;
@@ -45,10 +47,19 @@ export function sessionUser(staff: Staff) {
  * Her giriş yeni bir OTURUM açar. Anahtar refresh:<staffId>:<sid> olduğu için
  * aynı kullanıcı laptop + telefonda eşzamanlı oturum tutabilir.
  */
-export async function issueSession(app: FastifyInstance, reply: FastifyReply, staff: Staff) {
+export async function issueSession(
+  app: FastifyInstance,
+  reply: FastifyReply,
+  staff: Staff,
+  /** `mfaDelegated`: oturum, ikinci faktörü kendisi uygulayan bir IdP (OIDC/SAML) ile açıldı. */
+  opts: { mfaDelegated?: boolean } = {},
+) {
   const sid = newSessionId();
-  const tokens = generateTokens({ id: staff.id, email: staff.email, role: staff.role }, sid);
+  const mfa = staff.mfaEnabled || Boolean(opts.mfaDelegated);
+  const tokens = generateTokens({ id: staff.id, email: staff.email, role: staff.role, mfa, sso: opts.mfaDelegated }, sid);
   await app.redis.set(refreshKey(staff.id, sid), tokens.refreshToken, 'EX', REFRESH_TTL_SECONDS);
+  // Yeni giriş, hassas işlemler için "az önce doğrulandı" sayılır (bkz. step-up.ts).
+  await grantStepUp(app.redis, staff.id, sid);
   reply.setCookie('refresh_token', tokens.refreshToken, {
     httpOnly: true,
     // config.NODE_ENV kullanılır: ham process.env okunursa zod'un doğruladığı
@@ -63,5 +74,11 @@ export async function issueSession(app: FastifyInstance, reply: FastifyReply, st
     accessToken: tokens.accessToken,
     user: sessionUser(staff),
     mfaWarningEnabled: config.MFA_WARNING_ENABLED,
+    mfaSetupRequired: await mfaSetupRequired(app, staff.role, mfa),
   };
+}
+
+/** Rol için MFA zorunlu ve bu oturum onu karşılamıyor mu — istemci kurulum ekranına yönlendirir. */
+export async function mfaSetupRequired(app: FastifyInstance, role: string, mfa: boolean): Promise<boolean> {
+  return !mfa && (await isMfaRequiredForRole(app.prisma, role));
 }

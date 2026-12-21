@@ -1,0 +1,88 @@
+{
+  "tr": {
+    "eyebrow": "Güvenlik",
+    "title": "Denetim kaydı",
+    "description": "Kim, ne zaman, ne yaptı: girişler, kasa görüntülemeleri, yetki ve ayar değişiklikleri. Kayıtlar kurcalamaya karşı zincirlenir.",
+    "verify": "Zinciri doğrula",
+    "verifying": "Doğrulanıyor…",
+    "export": "CSV dışa aktar",
+    "verifyOk": "Zincir sağlam: {{count}} kayıt doğrulandı (baş: #{{head}})",
+    "verifyBroken": "ZİNCİR BOZUK — #{{seq}} numaralı kayıtta ({{reason}}). Kayıtlar değiştirilmiş veya silinmiş olabilir.",
+    "reasons": {
+      "hash_mismatch": "özet uyuşmuyor",
+      "sequence_gap": "sıra boşluğu",
+      "head_mismatch": "zincir sonu uyuşmuyor"
+    },
+    "verifyUnsealed": "{{count}} kayıt henüz mühürlenmedi",
+    "headHint": "Bu değeri düzenli olarak sistem dışında saklayın; sondan silinen kayıtlar yalnızca dış çapayla kanıtlanabilir.",
+    "filters": {
+      "entityType": "Kayıt türü",
+      "all": "Tümü",
+      "action": "İşlem",
+      "performedBy": "Yapan (e-posta)",
+      "dateFrom": "Başlangıç",
+      "dateTo": "Bitiş",
+      "includeGeneric": "Otomatik API kayıtlarını göster",
+      "clear": "Temizle"
+    },
+    "columns": {
+      "time": "Zaman",
+      "actor": "Yapan",
+      "action": "İşlem",
+      "entity": "Kayıt",
+      "ip": "IP",
+      "details": "Ayrıntı"
+    },
+    "empty": "Bu filtrelerle kayıt bulunamadı",
+    "unsealed": "mühürsüz",
+    "total": "{{count}} kayıt",
+    "page": "Sayfa {{page}} / {{pages}}",
+    "prev": "Önceki",
+    "next": "Sonraki",
+    "exportFailed": "Dışa aktarma başarısız",
+    "verifyFailed": "Doğrulama çalıştırılamadı"
+  },
+  "en": {
+    "eyebrow": "Security",
+    "title": "Audit log",
+    "description": "Who did what and when: sign-ins, vault reveals, permission and settings changes. Records are chained against tampering.",
+    "verify": "Verify chain",
+    "verifying": "Verifying…",
+    "export": "Export CSV",
+    "verifyOk": "Chain intact: {{count}} records verified (head: #{{head}})",
+    "verifyBroken": "CHAIN BROKEN — at record #{{seq}} ({{reason}}). Records may have been altered or deleted.",
+    "reasons": {
+      "hash_mismatch": "hash mismatch",
+      "sequence_gap": "sequence gap",
+      "head_mismatch": "chain head mismatch"
+    },
+    "verifyUnsealed": "{{count}} records not sealed yet",
+    "headHint": "Store this value outside the system regularly; records deleted from the tail can only be proven with an external anchor.",
+    "filters": {
+      "entityType": "Record type",
+      "all": "All",
+      "action": "Action",
+      "performedBy": "Actor (email)",
+      "dateFrom": "From",
+      "dateTo": "To",
+      "includeGeneric": "Show automatic API records",
+      "clear": "Clear"
+    },
+    "columns": {
+      "time": "Time",
+      "actor": "Actor",
+      "action": "Action",
+      "entity": "Record",
+      "ip": "IP",
+      "details": "Details"
+    },
+    "empty": "No records match these filters",
+    "unsealed": "unsealed",
+    "total": "{{count}} records",
+    "page": "Page {{page}} / {{pages}}",
+    "prev": "Previous",
+    "next": "Next",
+    "exportFailed": "Export failed",
+    "verifyFailed": "Verification could not be run"
+  }
+}

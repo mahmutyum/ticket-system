@@ -1,4 +1,5 @@
 import type { PrismaClient } from '../generated/prisma/client.js';
+import { auditRetentionDays, countExpiredAuditLogs } from './audit-chain.js';
 
 /**
  * Veri saklama (retention) politikası — v1.2'de CLI'dan ayrılıp servis olarak
@@ -13,6 +14,8 @@ export interface RetentionReport {
   cutoff: Date;
   files: number;
   bytes: number;
+  /** AUDIT_RETENTION_DAYS'i aşan denetim kaydı sayısı (0 = süresiz saklama / yok). */
+  auditLogs: number;
 }
 
 /**
@@ -20,7 +23,7 @@ export interface RetentionReport {
  * Uygulama (`--apply`) yalnızca CLI script'inde yapılır.
  */
 export async function checkRetention(
-  prisma: Pick<PrismaClient, 'attachment'>,
+  prisma: Pick<PrismaClient, 'attachment' | 'auditLog'>,
   days = Number(process.env.RETENTION_CLOSED_TICKET_DAYS ?? 365),
 ): Promise<RetentionReport> {
   if (!Number.isInteger(days) || days < 30) {
@@ -38,6 +41,7 @@ export async function checkRetention(
   });
   return {
     cutoff,
+    auditLogs: await countExpiredAuditLogs(prisma, auditRetentionDays()),
     files: attachments.length,
     bytes: attachments.reduce((sum, item) => sum + item.fileSize, 0),
   };

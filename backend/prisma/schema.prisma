@@ -308,6 +308,9 @@ model Staff {
   avatarUrl          String?   @map("avatar_url")
   mfaSecretEnc       String?   @map("mfa_secret_enc")
   mfaEnabled         Boolean   @default(false) @map("mfa_enabled")
+  /// Tek kullanımlık MFA kurtarma kodlarının SHA-256 özetleri (v1.4). Kodun kendisi
+  /// yalnızca üretildiği anda gösterilir; kullanılan kodun özeti listeden silinir.
+  mfaRecoveryCodes   String[]  @default([]) @map("mfa_recovery_codes")
   // Bildirim (e-posta/SMS) dili. Şablon seçimi bu değere göre yapılır; yoksa 'tr'.
   locale             String    @default("tr")
   /// SSO/dizin ile bağlanmış hesap: sağlayıcı + sağlayıcıdaki kalıcı kimlik (sub / NameID / DN).
@@ -361,7 +364,14 @@ model Ticket {
   /// Talep sahibinin dili (talep oluştururken yakalanır). Bildirim e-posta/SMS
   /// şablonu bu değere göre seçilir; yoksa 'tr'.
   locale               String                 @default("tr")
-  accessToken          String                 @unique @map("access_token")
+  /// Public takip linkinin bearer sırrı DÜZ METİN SAKLANMAZ (v1.4): arama SHA-256
+  /// özetiyle yapılır, link üretimi (e-posta) için değer AES-256-GCM ile şifreli tutulur.
+  /// Bkz. utils/access-token.ts.
+  accessTokenHash      String                 @unique @map("access_token_hash")
+  accessTokenEnc       String                 @map("access_token_enc")
+  /// v1.4 öncesi düz metin sütunu. Yalnızca geçiş için durur: backend açılışta
+  /// değeri şifreleyip NULL'lar (sealLegacyAccessTokens). Yeni kod buraya YAZMAZ.
+  legacyAccessToken    String?                @map("access_token")
   /// Public takip linkinin geçerlilik sonu.
   /// Ticket açıkken null (süresiz); resolved/closed olduğunda kapanış + saklama
   /// süresi olarak set edilir. Link nginx access_log'una, e-postalara ve tarayıcı
@@ -813,10 +823,31 @@ model AuditLog {
   performedBy String   @map("performed_by")
   ipAddress   String?  @map("ip_address")
   createdAt   DateTime @default(now()) @map("created_at")
+  /// Kurcalama kanıtı zinciri (v1.4): mühürlenen kayıt sıra numarası ve
+  /// HMAC(prevHash + kayıt) alır. NULL = henüz mühürlenmedi. Bkz. services/audit-chain.ts.
+  seq         Int?     @unique
+  prevHash    String?  @map("prev_hash")
+  hash        String?
 
   @@index([entityType, entityId])
   @@index([createdAt])
+  @@index([performedBy])
+  @@index([action])
   @@map("audit_log")
+}
+
+/// Denetim zincirinin tek satırlık durumu: HMAC anahtarı (CREDENTIALS_ENC_KEY ile
+/// şifreli), zincirin başı ve saklama süresiyle budanan kısmın çapası.
+model AuditChainState {
+  id         Int      @id @default(1)
+  keyEnc     String   @map("key_enc")
+  headSeq    Int      @default(0) @map("head_seq")
+  headHash   String   @default("") @map("head_hash")
+  prunedSeq  Int      @default(0) @map("pruned_seq")
+  prunedHash String   @default("") @map("pruned_hash")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  @@map("audit_chain_state")
 }
 
 // ==================== ŞİFRELER (CREDENTIAL VAULT) ====================

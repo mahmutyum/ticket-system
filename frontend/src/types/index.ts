@@ -65,6 +65,7 @@ export interface Staff {
   avatarUrl?: string;
   /** Hesap bir kurumsal kimliğe (SSO) bağlı mı. */
   ssoLinked?: boolean;
+  mfaEnabled?: boolean;
   assignedCompanies?: { companyId: string; company: Company }[];
   _count?: { assignedTickets: number };
 }

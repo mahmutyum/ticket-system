@@ -14,7 +14,7 @@ vi.mock('../../src/jobs/queue.js', () => ({ queueEmail: vi.fn(), queueSms: vi.fn
 vi.mock('../../src/modules/auth/session.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/modules/auth/session.js')>()),
   issueSession: vi.fn(async () => ({
-    accessToken: 'acc', mfaWarningEnabled: true,
+    accessToken: 'acc', mfaWarningEnabled: true, mfaSetupRequired: false,
     user: { id: 'staff-1', email: 'admin@x.com', fullName: 'A', role: 'admin', department: null, avatarUrl: null, mfaEnabled: false, locale: 'tr' },
   })),
 }));

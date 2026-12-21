@@ -1,3 +1,4 @@
+import { encrypt } from '../../src/utils/crypto.js';
 import { describe, it, expect, vi } from 'vitest';
 import { buildTestApp } from '../helpers/app.js';
 
@@ -32,7 +33,7 @@ const TICKET = {
   priority: 'medium',
   status: 'open',
   companyId: 'co-1',
-  accessToken: 'tok',
+  accessTokenEnc: encrypt('tok'),
   createdByEmail: 'user@co.com',
   createdAt: new Date('2026-07-16T10:00:00Z'),
   updatedAt: new Date('2026-07-16T10:00:00Z'),
@@ -98,7 +99,7 @@ describe('POST /tickets/:ticketId/notes — iç not metni history\'ye yazılmaz'
       ticket: {
         findUnique: async () => ({
           id: 't1', ticketNumber: 'TKT-1', createdByEmail: 'u@c.com',
-          accessToken: 'tok', companyId: 'co-1', assignedTo: null,
+          accessTokenEnc: encrypt('tok'), companyId: 'co-1', assignedTo: null,
         }),
       },
       ticketNote: { create: async () => ({ id: 'n1', createdBy: { fullName: 'IT' } }) },
@@ -133,7 +134,7 @@ describe('POST /tickets/:ticketId/notes — iç not metni history\'ye yazılmaz'
       ticket: {
         findUnique: async () => ({
           id: 't1', ticketNumber: 'TKT-1', createdByEmail: 'u@c.com',
-          accessToken: 'tok', companyId: 'co-1', assignedTo: null,
+          accessTokenEnc: encrypt('tok'), companyId: 'co-1', assignedTo: null,
           firstRespondedAt: null, slaResponseDue: null, slaResponseMet: null,
         }),
         update: ticketUpdate,

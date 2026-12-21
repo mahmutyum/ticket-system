@@ -16,7 +16,7 @@ vi.mock('../../src/modules/auth/session.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/modules/auth/session.js')>()),
   issueSession: vi.fn(async () => ({
     accessToken: 'acc',
-    mfaWarningEnabled: true,
+    mfaWarningEnabled: true, mfaSetupRequired: false,
     user: { id: 'staff-1', email: 'a@x.com', fullName: 'A', role: 'admin', department: null, avatarUrl: null, mfaEnabled: true, locale: 'tr' },
   })),
 }));

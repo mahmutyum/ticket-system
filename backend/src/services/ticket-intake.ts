@@ -1,5 +1,5 @@
 import { TicketStatus } from '../config/constants.js';
-import { nanoid } from 'nanoid';
+import { newAccessToken } from '../utils/access-token.js';
 import { type PrismaClient } from '../generated/prisma/client.js';
 import { config } from '../config/index.js';
 import type { EmailJobData, SmsJobData } from '../jobs/queue.js';
@@ -162,7 +162,8 @@ export async function createRequesterTicket(prisma: PrismaClient, input: NewRequ
       });
 
   const ticketNumber = await generateTicketNumber();
-  const accessToken = nanoid(32);
+  // Ham token yalnızca burada (ve dönen değerde) yaşar; DB'ye özet + şifreli kopya yazılır.
+  const { token: accessToken, ...accessTokenFields } = newAccessToken();
   const now = new Date();
 
   const category = await prisma.category.findUnique({ where: { id: input.categoryId } });
@@ -190,7 +191,7 @@ export async function createRequesterTicket(prisma: PrismaClient, input: NewRequ
       priority: input.priority,
       locale: input.locale,
       source: input.source ?? 'portal',
-      accessToken,
+      ...accessTokenFields,
       slaResponseDue,
       slaResolveDue,
       slaResponseWarnAt,
@@ -270,7 +271,7 @@ export async function createRequesterTicket(prisma: PrismaClient, input: NewRequ
     company: ticket.company.name,
   }, ticket.companyId);
 
-  return ticket;
+  return { ...ticket, accessToken };
 }
 
 /** `addRequesterReply` için gereken ticket alanları. */

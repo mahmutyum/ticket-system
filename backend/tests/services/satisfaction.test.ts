@@ -1,3 +1,4 @@
+import { encrypt } from '../../src/utils/crypto.js';
 import { describe, it, expect, vi } from 'vitest';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import { maybeSendSurvey } from '../../src/services/satisfaction.js';
@@ -11,7 +12,7 @@ function prismaWith(ticket: Row | null, claimed = 1) {
 }
 
 const base: Row = {
-  id: 't1', ticketNumber: 'TKT-1', subject: 's', status: 'resolved', companyId: 'co', accessToken: 'tok',
+  id: 't1', ticketNumber: 'TKT-1', subject: 's', status: 'resolved', companyId: 'co', accessTokenEnc: encrypt('tok'),
   createdByEmail: 'u@acme.com', surveySentAt: null, satisfactionRating: null, mergedIntoId: null,
   createdBy: { fullName: 'U' }, company: { slaSettings: null },
 };

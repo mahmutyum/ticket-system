@@ -25,9 +25,12 @@ let refreshInFlight: Promise<string> | null = null;
 
 async function refreshAccessToken(): Promise<string> {
   const res = await axios.post('/api/auth/staff/refresh', {}, { withCredentials: true });
-  const { accessToken } = res.data.data || {};
+  const { accessToken, user, mfaSetupRequired } = res.data.data || {};
   if (!accessToken) throw new Error('refresh başarısız: access token yok');
   useAuthStore.getState().setAccessToken(accessToken);
+  // MFA durumu yenilemeyle değişebilir (kullanıcı az önce kurdu / admin zorunlu kıldı).
+  if (user) useAuthStore.getState().setUser(user);
+  if (typeof mfaSetupRequired === 'boolean') useAuthStore.getState().setMfaSetupRequired(mfaSetupRequired);
   return accessToken;
 }
 
@@ -63,16 +66,33 @@ api.interceptors.response.use(
       }
     }
 
+    // Rol için MFA zorunlu kılındı ve bu oturum karşılamıyor: route koruması
+    // kullanıcıyı Hesap sayfasındaki kuruluma yönlendirir (bkz. App.tsx).
+    if (error.response?.status === 403 && error.response?.data?.code === 'mfa_setup_required') {
+      useAuthStore.getState().setMfaSetupRequired(true);
+    }
+
     return Promise.reject(error);
   },
 );
+
+/**
+ * Oturumu yeniden yükler (access token + kullanıcı + MFA bayrakları). MFA kurulumu
+ * gibi token içeriğini değiştiren işlemlerden sonra çağrılır.
+ */
+export async function reloadSession(): Promise<void> {
+  refreshInFlight ??= refreshAccessToken().finally(() => {
+    refreshInFlight = null;
+  });
+  await refreshInFlight;
+}
 
 export async function initializeAuth(): Promise<boolean> {
   const { setAccessToken, setUser, logout, setHydrated } = useAuthStore.getState();
 
   try {
     const res = await axios.post('/api/auth/staff/refresh', {}, { withCredentials: true });
-    const { accessToken, user, mfaWarningEnabled } = res.data.data || {};
+    const { accessToken, user, mfaWarningEnabled, mfaSetupRequired } = res.data.data || {};
     if (!accessToken) {
       logout();
       return false;
@@ -84,6 +104,7 @@ export async function initializeAuth(): Promise<boolean> {
     if (typeof mfaWarningEnabled === 'boolean') {
       useAuthStore.getState().setMfaWarningEnabled(mfaWarningEnabled);
     }
+    useAuthStore.getState().setMfaSetupRequired(mfaSetupRequired === true);
     useAuthStore.setState({ isAuthenticated: true });
     return true;
   } catch {

@@ -33,6 +33,8 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [mfaChallenge, setMfaChallenge] = useState<string | null>(null);
   const [mfaCode, setMfaCode] = useState('');
+  /** Telefon yokken: 6 haneli kod yerine tek kullanımlık kurtarma kodu girilir. */
+  const [useRecovery, setUseRecovery] = useState(false);
   /** Seçili LDAP sağlayıcısı: form kullanıcı adı + parolaya döner. */
   const [ldap, setLdap] = useState<SsoProvider | null>(null);
   const [showLocal, setShowLocal] = useState(false);
@@ -65,15 +67,22 @@ export default function LoginPage() {
     setCompletingSso(true);
     void initializeAuth().then((success) => {
       setCompletingSso(false);
-      if (success) navigate(loginTarget(searchParams));
+      if (success) navigate(useAuthStore.getState().mfaSetupRequired ? '/staff/account' : loginTarget(searchParams));
       else toast.error(t('auth.ssoErrors.session'));
     });
   }, [searchParams, setSearchParams, navigate, t]);
 
-  const finishLogin = (data: { accessToken: string; user: { fullName: string } & Parameters<typeof setAuth>[1]; mfaWarningEnabled?: boolean }) => {
+  const finishLogin = (data: { accessToken: string; user: { fullName: string } & Parameters<typeof setAuth>[1]; mfaWarningEnabled?: boolean; mfaSetupRequired?: boolean }) => {
     setAuth(data.accessToken, data.user);
     if (typeof data.mfaWarningEnabled === 'boolean') {
       useAuthStore.getState().setMfaWarningEnabled(data.mfaWarningEnabled);
+    }
+    useAuthStore.getState().setMfaSetupRequired(data.mfaSetupRequired === true);
+    if (data.mfaSetupRequired) {
+      // Rol için MFA zorunlu: panelin geri kalanı kurulum tamamlanana dek kapalı.
+      toast(t('auth.mfaSetupRequired'));
+      navigate('/staff/account');
+      return;
     }
     toast.success(t('auth.welcome', { name: data.user.fullName }));
     navigate(loginTarget(searchParams));
@@ -191,10 +200,21 @@ export default function LoginPage() {
                 />
               </div></>}
               {mfaChallenge && <div>
-                <label htmlFor="staff-mfa-code" className="block text-sm font-medium text-gray-300 mb-1">{t('auth.mfaCode')}</label>
-                <input id="staff-mfa-code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6}
-                  className="w-full px-3 py-2.5 bg-gray-700 border border-gray-600 rounded-control text-white tracking-[0.35em] text-center"
-                  value={mfaCode} onChange={(event) => setMfaCode(event.target.value.replace(/\D/g, ''))} required autoFocus />
+                <label htmlFor="staff-mfa-code" className="block text-sm font-medium text-gray-300 mb-1">{useRecovery ? t('auth.recoveryCode') : t('auth.mfaCode')}</label>
+                {useRecovery ? (
+                  <input id="staff-mfa-code" autoComplete="off" autoCapitalize="characters" spellCheck={false} maxLength={16}
+                    placeholder="XXXXX-XXXXX"
+                    className="w-full px-3 py-2.5 bg-gray-700 border border-gray-600 rounded-control text-white tracking-[0.2em] text-center font-mono uppercase"
+                    value={mfaCode} onChange={(event) => setMfaCode(event.target.value)} required autoFocus />
+                ) : (
+                  <input id="staff-mfa-code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6}
+                    className="w-full px-3 py-2.5 bg-gray-700 border border-gray-600 rounded-control text-white tracking-[0.35em] text-center"
+                    value={mfaCode} onChange={(event) => setMfaCode(event.target.value.replace(/\D/g, ''))} required autoFocus />
+                )}
+                <button type="button" onClick={() => { setUseRecovery(!useRecovery); setMfaCode(''); }}
+                  className="mt-2 w-full text-center text-xs text-gray-400 hover:text-gray-200">
+                  {useRecovery ? t('auth.useAuthenticator') : t('auth.useRecoveryCode')}
+                </button>
               </div>}
               <button
                 type="submit"

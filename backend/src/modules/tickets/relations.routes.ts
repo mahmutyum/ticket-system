@@ -27,7 +27,7 @@ const watcherParams = idParams.extend({ watcherId: z.string().min(1).max(128) })
 
 const relationSelect = {
   id: true, ticketNumber: true, companyId: true, status: true, parentId: true, mergedIntoId: true,
-  createdByEmail: true, accessToken: true, locale: true, priority: true,
+  createdByEmail: true, locale: true, priority: true,
   firstRespondedAt: true, resolvedAt: true, slaResponseDue: true, slaResolveDue: true,
   slaResponseMet: true, slaResolveMet: true, slaResponseWarnAt: true, slaResolveWarnAt: true,
   slaPausedAt: true, slaPausedMinutes: true,
@@ -139,7 +139,7 @@ export const relationRoutes: FastifyPluginAsyncZod = async (app) => {
     });
     broadcastToStaff('ticket_updated', { id: source.id, ticketNumber: source.ticketNumber, status: TicketStatus.closed }, source.companyId);
     broadcastToStaff('ticket_updated', { id: target.id, ticketNumber: target.ticketNumber }, target.companyId);
-    broadcastToTicket(source.accessToken, 'ticket_updated', { status: TicketStatus.closed });
+    broadcastToTicket(source.id, 'ticket_updated', { status: TicketStatus.closed });
     reply.send({ success: true });
   });
 

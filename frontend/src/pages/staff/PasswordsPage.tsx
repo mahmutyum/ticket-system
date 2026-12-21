@@ -9,10 +9,11 @@ import { useTranslation } from 'react-i18next';
 import api from '../../api/client';
 import { qk } from '../../api/query-keys';
 import { useAuthStore } from '../../stores/auth.store';
-import { getApiError } from '../../utils/api-error';
+import { getApiError, isStepUpRequired } from '../../utils/api-error';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { ErrorState } from '../../components/ui/AsyncState';
 import { Modal } from '../../components/ui/Modal';
+import { StepUpDialog } from '../../components/StepUpDialog';
 
 type Entry = {
   id: string; title: string; category?: string | null; url?: string | null;
@@ -64,6 +65,11 @@ export default function PasswordsPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [revealed, setRevealed] = useState<Record<string, { value: string; expiresAt: number }>>({});
   const [now, setNow] = useState(() => Date.now());
+  /**
+   * Sunucu yeniden doğrulama istediğinde bekleyen işlem (göster / kopyala). Doğrulama
+   * penceresi başarıyla kapanınca aynı işlem yeniden denenir.
+   */
+  const [pendingStepUp, setPendingStepUp] = useState<(() => void) | null>(null);
 
   /** Açık gizleme zamanlayıcıları — unmount'ta temizlenir. */
   const timers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
@@ -148,6 +154,10 @@ export default function PasswordsPage() {
       clearTimeout(timers.current[id]);
       timers.current[id] = setTimeout(() => hide(id), REVEAL_SECONDS * 1000);
     } catch (err: unknown) {
+      if (isStepUpRequired(err)) {
+        setPendingStepUp(() => () => void reveal(id));
+        return;
+      }
       toast.error(getApiError(err, t('passwords.revealError')));
     }
   };
@@ -163,6 +173,10 @@ export default function PasswordsPage() {
       await navigator.clipboard.writeText(value);
       toast.success(t('passwords.passwordCopied'));
     } catch (err: unknown) {
+      if (isStepUpRequired(err)) {
+        setPendingStepUp(() => () => void copy(id));
+        return;
+      }
       toast.error(getApiError(err, t('passwords.copyFailed')));
     }
   };
@@ -493,6 +507,15 @@ export default function PasswordsPage() {
             </form>
         </Modal>
       )}
+      <StepUpDialog
+        open={pendingStepUp !== null}
+        onClose={() => setPendingStepUp(null)}
+        onVerified={() => {
+          const retry = pendingStepUp;
+          setPendingStepUp(null);
+          retry?.();
+        }}
+      />
     </div>
   );
 }

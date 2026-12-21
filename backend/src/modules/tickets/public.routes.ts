@@ -1,3 +1,4 @@
+import { hashAccessToken, openAccessToken } from '../../utils/access-token.js';
 import { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { broadcastToStaff } from '../../services/sse.service.js';
@@ -129,7 +130,7 @@ export const publicRoutes: FastifyPluginAsyncZod = async (app) => {
     const { accessToken } = request.params;
 
     const ticket = await app.prisma.ticket.findUnique({
-      where: { accessToken },
+      where: { accessTokenHash: hashAccessToken(accessToken) },
       select: {
         id: true,
         ticketNumber: true,
@@ -226,7 +227,7 @@ export const publicRoutes: FastifyPluginAsyncZod = async (app) => {
     const body = request.body;
 
     const ticket = await app.prisma.ticket.findUnique({
-      where: { accessToken },
+      where: { accessTokenHash: hashAccessToken(accessToken) },
       select: { ...replyTicketSelect, mergedIntoId: true },
     });
 
@@ -267,7 +268,7 @@ export const publicRoutes: FastifyPluginAsyncZod = async (app) => {
     config: { rateLimit: { max: 10, timeWindow: '10 minutes' } },
   }, async (request, reply) => {
     const ticket = await app.prisma.ticket.findUnique({
-      where: { accessToken: request.params.accessToken },
+      where: { accessTokenHash: hashAccessToken(request.params.accessToken) },
       select: { id: true, status: true, accessTokenExpiresAt: true, satisfactionRating: true, createdByEmail: true, mergedIntoId: true },
     });
     if (!ticket || isAccessExpired(ticket.accessTokenExpiresAt)) {
@@ -308,7 +309,7 @@ export const publicRoutes: FastifyPluginAsyncZod = async (app) => {
     const { accessToken } = request.params;
 
     const ticket = await app.prisma.ticket.findUnique({
-      where: { accessToken },
+      where: { accessTokenHash: hashAccessToken(accessToken) },
       select: { id: true, createdByEmail: true, status: true, accessTokenExpiresAt: true },
     });
 
@@ -399,7 +400,7 @@ export const publicRoutes: FastifyPluginAsyncZod = async (app) => {
       },
       select: {
         id: true, ticketNumber: true, createdByEmail: true, locale: true, companyId: true,
-        accessToken: true, accessTokenExpiresAt: true,
+        accessTokenEnc: true, accessTokenExpiresAt: true,
       },
     });
     if (!ticket) return genericOk();
@@ -427,7 +428,7 @@ export const publicRoutes: FastifyPluginAsyncZod = async (app) => {
       companyId: ticket.companyId,
       variables: {
         ticketNumber: ticket.ticketNumber,
-        trackingUrl: `${config.CANONICAL_URL}/ticket/${ticket.accessToken}`,
+        trackingUrl: `${config.CANONICAL_URL}/ticket/${openAccessToken(ticket)}`,
       },
     });
     return genericOk();

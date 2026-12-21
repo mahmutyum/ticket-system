@@ -143,7 +143,7 @@ describe('görev ve onsite şirket kapsamı', () => {
       id: 'ticket-1', ticketNumber: 'TKT-2026-00001', subject: 'Yazıcı', status: 'open',
       priority: 'medium', createdByEmail: 'user@example.com', createdAt: new Date(),
       resolvedAt: null, slaResponseMet: null, slaResolveMet: null,
-      accessToken: 'public-bearer-secret', company: { name: 'ACME' }, location: { name: 'Merkez' },
+      accessTokenEnc: 'public-bearer-secret', accessTokenHash: 'public-bearer-hash', company: { name: 'ACME' }, location: { name: 'Merkez' },
       category: { name: 'Donanım' }, assignedTo: null,
     }]);
     const app = buildTestApp(prisma);

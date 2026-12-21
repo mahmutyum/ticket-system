@@ -44,6 +44,7 @@ import { scheduledJobsRoutes } from './modules/scheduled-jobs/scheduled-jobs.rou
 import { myTicketsRoutes } from './modules/tickets/my-tickets.routes.js';
 import { lookupsRoutes } from './modules/lookups/lookups.routes.js';
 import { backupsRoutes } from './modules/backups/backups.routes.js';
+import { auditRoutes } from './modules/audit/audit.routes.js';
 import { registerMutationAuditHook } from './middleware/audit.js';
 import { t } from './i18n/index.js';
 import { timingSafeEqual, randomUUID } from 'node:crypto';
@@ -90,12 +91,6 @@ export async function buildApp() {
   app.setSerializerCompiler(serializerCompiler);
 
   // Core plugins
-  await app.register(rateLimit, {
-    max: 100,
-    timeWindow: '1 minute',
-    // Stricter limits set per-route where needed
-  });
-
   await app.register(cors, {
     origin: config.NODE_ENV === 'development'
       ? [
@@ -153,6 +148,22 @@ export async function buildApp() {
   // Custom plugins
   await app.register(prismaPlugin);
   await app.register(redisPlugin);
+
+  // Rate limit sayaçları REDIS'te tutulur (v1.4). Bellek içi sayaçta her backend
+  // replikası kendi sayar — N replika, login limitini N katına çıkarır — ve yeniden
+  // başlatma tüm sayaçları sıfırlar. Bu yüzden kayıt redisPlugin'den SONRA gelir;
+  // route'lar daha aşağıda kaydedildiği için hepsi kapsanır.
+  // Redis hatasında istek REDDEDİLMEZ (skipOnError): Redis'siz zaten kimlik doğrulama
+  // çalışmaz; limitleyicinin kendisi bir kesinti kaynağı olmasın.
+  await app.register(rateLimit, {
+    max: 100,
+    timeWindow: '1 minute',
+    redis: app.redis,
+    nameSpace: 'rl:',
+    skipOnError: true,
+    // Stricter limits set per-route where needed
+  });
+
   await app.register(authPlugin);
   registerMutationAuditHook(app);
 
@@ -331,6 +342,7 @@ export async function buildApp() {
   await app.register(backupsRoutes, { prefix: '/backups' });
   await app.register(myTicketsRoutes, { prefix: '/public/my-tickets' });
   await app.register(lookupsRoutes, { prefix: '/lookups' });
+  await app.register(auditRoutes, { prefix: '/audit-logs' });
 
 
   return app;

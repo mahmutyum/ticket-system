@@ -37,7 +37,7 @@ export const slaCheckWorker = new Worker(
     if (job.name === 'retention-check') {
       const result = await withJobRun('retention-check', async () => {
         const r = await checkRetention(prisma);
-        return `files=${r.files} bytes=${r.bytes} (check-only — apply manuel)`;
+        return `files=${r.files} bytes=${r.bytes} auditLogs=${r.auditLogs} (check-only — apply manuel)`;
       }, { lockTtlSeconds: 4 * 60 });
       if (!result.skipped) console.log(`[Retention Check] ${result.summary ?? result.error}`);
       return;

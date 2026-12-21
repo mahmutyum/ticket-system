@@ -6,6 +6,7 @@ import { createAuditLog } from '../../middleware/audit.js';
 import { getStaffCompanyScope, isCompanyInScope, resolveCompanyFilter } from '../../utils/staff-scope.js';
 import { commonErrorResponses, successResponseSchema } from '../../utils/api-schema.js';
 import { t } from '../../i18n/index.js';
+import { countReveal, hasStepUp, REVEAL_LIMIT } from '../auth/step-up.js';
 
 /**
  * Kasa kaydının URL'i — yalnızca http/https.
@@ -126,6 +127,28 @@ export const credentialRoutes: FastifyPluginAsyncZod = async (app) => {
     const scope = await getStaffCompanyScope(app.prisma, staffUser.id, staffUser.role);
     if (!isCompanyInScope(scope, entry.companyId)) {
       return reply.status(403).send({ success: false, error: t(request, 'credentials.accessDenied') });
+    }
+
+    // Step-up (v1.4): geçerli bir access token tek başına YETMEZ — çağıran son birkaç
+    // dakikada kimliğini yeniden kanıtlamış olmalı (bkz. modules/auth/step-up.ts).
+    // Kapsam kontrolünden SONRA gelir: kapsam dışı kayıt için istemciye "doğrula"
+    // denmez, doğrudan reddedilir.
+    if (!(await hasStepUp(app.redis, staffUser.id, staffUser.sid))) {
+      return reply.status(403).send({ success: false, code: 'step_up_required', error: t(request, 'auth.step_up_required') });
+    }
+
+    // Kişi başına tavan: doğrulanmış bir oturum da kasanın tamamını peş peşe dökemesin.
+    // Tavanın aşıldığı AN denetime yazılır (her reddedilen istek değil — gürültü olmasın).
+    const reveals = await countReveal(app.redis, staffUser.id);
+    if (reveals > REVEAL_LIMIT) {
+      if (reveals === REVEAL_LIMIT + 1) {
+        await createAuditLog({
+          entityType: 'credential', entityId: id, action: 'credential_reveal_throttled',
+          changes: { limit: REVEAL_LIMIT }, performedBy: staffUser.email,
+          ipAddress: request.headers['x-real-ip'] as string,
+        });
+      }
+      return reply.status(429).send({ success: false, error: t(request, 'credentials.revealLimit') });
     }
 
     await createAuditLog({

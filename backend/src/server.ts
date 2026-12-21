@@ -7,6 +7,7 @@ import { ensureTaskEmailTemplates } from './modules/tasks/task-templates.js';
 import { ensureSystemEmailTemplates } from './jobs/notification-templates.js';
 import { prisma } from './db.js';
 import { loadDictionaries } from './services/lookups.js';
+import { sealLegacyAccessTokens } from './utils/access-token.js';
 
 // Import workers to start them
 import { emailWorker } from './jobs/email.worker.js';
@@ -44,6 +45,12 @@ async function start() {
   process.once('SIGINT', () => void shutdown('SIGINT'));
 
   try {
+    // v1.4 geçişi: düz metin public token'lar dinlemeye başlamadan ÖNCE şifrelenir —
+    // aksi hâlde eski satırlar için link üretilemez (accessTokenEnc boş). Hata açılışı
+    // durdurur: yarı geçmiş bir tabloyla hizmet vermek sessiz bildirim kaybı demektir.
+    const sealedTokens = await sealLegacyAccessTokens(prisma);
+    if (sealedTokens > 0) app.log.info({ sealedTokens }, 'Legacy public access tokens encrypted');
+
     await app.listen({ port: config.PORT, host: '0.0.0.0' });
     app.log.info(`Server running on port ${config.PORT}`);
 

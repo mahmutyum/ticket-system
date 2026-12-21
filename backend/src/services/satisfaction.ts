@@ -1,3 +1,4 @@
+import { openAccessToken } from '../utils/access-token.js';
 import { TicketStatus } from '../config/constants.js';
 import { type PrismaClient } from '../generated/prisma/client.js';
 import type { EmailJobData } from '../jobs/queue.js';
@@ -34,7 +35,7 @@ async function sendSurvey(
   const ticket = await prisma.ticket.findUnique({
     where: { id: ticketId },
     select: {
-      id: true, ticketNumber: true, subject: true, status: true, companyId: true, accessToken: true,
+      id: true, ticketNumber: true, subject: true, status: true, companyId: true, accessTokenEnc: true,
       createdByEmail: true, surveySentAt: true, satisfactionRating: true, mergedIntoId: true,
       createdBy: { select: { fullName: true } },
       company: { select: { slaSettings: true } },
@@ -60,7 +61,7 @@ async function sendSurvey(
       userName: ticket.createdBy?.fullName ?? ticket.createdByEmail,
       ticketNumber: ticket.ticketNumber,
       subject: ticket.subject,
-      trackingUrl: trackingUrlFor(ticket.accessToken),
+      trackingUrl: trackingUrlFor(openAccessToken(ticket)),
     },
     ticketId: ticket.id,
     companyId: ticket.companyId,

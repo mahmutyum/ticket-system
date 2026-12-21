@@ -75,7 +75,9 @@ function makeApp(ticketCompanyId: string) {
     closedAt: null,
     createdAt: new Date(),
     updatedAt: new Date(),
-    accessToken: 'public-bearer-secret',
+    accessTokenHash: 'public-bearer-hash',
+    accessTokenEnc: 'public-bearer-secret',
+    legacyAccessToken: null,
     accessTokenExpiresAt: null,
     company: { name: 'Test' },
     assignedTo: null,
@@ -103,7 +105,9 @@ function makeApp(ticketCompanyId: string) {
         createdByEmail: 'a@b.co',
         createdByUserId: null,
         assignedToId: null,
-        accessToken: 'public-bearer-secret',
+        accessTokenHash: 'public-bearer-hash',
+        accessTokenEnc: 'public-bearer-secret',
+        legacyAccessToken: null,
         accessTokenExpiresAt: null,
         firstRespondedAt: null,
         slaResponseDue: null,
@@ -209,6 +213,9 @@ describe('GET /tickets/:id — cevap veri sınırı', () => {
 
     expect(res.statusCode).toBe(200);
     expect(res.json().data).not.toHaveProperty('accessToken');
+    expect(res.json().data).not.toHaveProperty('accessTokenEnc');
+    expect(res.json().data).not.toHaveProperty('accessTokenHash');
+    expect(res.body).not.toContain('public-bearer');
     expect(res.json().data).not.toHaveProperty('accessTokenExpiresAt');
     expect(res.json().data.attachments[0]).not.toHaveProperty('filePath');
   });
@@ -245,6 +252,9 @@ describe('PUT /tickets/:id — şirket kapsamı', () => {
     expect(res.statusCode).toBe(200);
     expect(ticketUpdate).toHaveBeenCalled();
     expect(res.json().data).not.toHaveProperty('accessToken');
+    expect(res.json().data).not.toHaveProperty('accessTokenEnc');
+    expect(res.json().data).not.toHaveProperty('accessTokenHash');
+    expect(res.body).not.toContain('public-bearer');
     expect(res.json().data).not.toHaveProperty('accessTokenExpiresAt');
   });
 

@@ -1,3 +1,4 @@
+import { openAccessToken } from '../../utils/access-token.js';
 import { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { requiredText, LIMITS } from '../../utils/validation.js';
@@ -47,7 +48,7 @@ export const noteRoutes: FastifyPluginAsyncZod = async (app) => {
     const ticket = await app.prisma.ticket.findUnique({
       where: { id: ticketId },
       select: {
-        id: true, ticketNumber: true, createdByEmail: true, accessToken: true, companyId: true,
+        id: true, ticketNumber: true, createdByEmail: true, accessTokenEnc: true, companyId: true,
         firstRespondedAt: true, slaResponseDue: true, slaResponseMet: true,
       },
     });
@@ -112,7 +113,7 @@ export const noteRoutes: FastifyPluginAsyncZod = async (app) => {
 
     // If not internal, notify user and broadcast to public
     if (!body.isInternal) {
-      broadcastToTicket(ticket.accessToken, 'note_added', {
+      broadcastToTicket(ticket.id, 'note_added', {
         content: body.content,
         staffName: note.createdBy.fullName,
         createdAt: note.createdAt,
@@ -124,7 +125,7 @@ export const noteRoutes: FastifyPluginAsyncZod = async (app) => {
       // Talep sahibi + CC izleyicileri. İzleyiciler de aynı takip bağlantısını alır:
       // CC, talebin katılımcısıdır (personel ya da talep sahibi tarafından eklenir,
       // şirketin izinli domain kuralına tabidir).
-      const trackingUrl = `${config.CANONICAL_URL}/ticket/${ticket.accessToken}`;
+      const trackingUrl = `${config.CANONICAL_URL}/ticket/${openAccessToken(ticket)}`;
       for (const to of await requesterSideRecipients(app.prisma, ticket)) {
         await queueEmail({
           to,

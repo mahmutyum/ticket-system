@@ -6,7 +6,7 @@ interface SSEClient {
   reply: FastifyReply;
   type: 'staff' | 'public';
   /** public istemciler için: yalnızca bu ticket'ın olaylarını alır. */
-  ticketAccessToken?: string;
+  ticketId?: string;
 
   // --- staff istemciler için ---
   staffId?: string;
@@ -39,13 +39,13 @@ export const SSE_LIMITS = { perIp: 20, perStaff: 5, perTicket: 3, total: 2000 } 
 /** resolveScope bunu fırlatırsa oturum sona ermiştir: bağlantı kapatılır. */
 export class SseSessionEnded extends Error {}
 
-export function canAcceptClient(key: { ip: string; staffId?: string; ticketAccessToken?: string }): boolean {
+export function canAcceptClient(key: { ip: string; staffId?: string; ticketId?: string }): boolean {
   let total = 0, byIp = 0, byStaff = 0, byTicket = 0;
   for (const c of clients.values()) {
     total++;
     if (c.ip === key.ip) byIp++;
     if (key.staffId && c.staffId === key.staffId) byStaff++;
-    if (key.ticketAccessToken && c.ticketAccessToken === key.ticketAccessToken) byTicket++;
+    if (key.ticketId && c.ticketId === key.ticketId) byTicket++;
   }
   return total < SSE_LIMITS.total && byIp < SSE_LIMITS.perIp
     && byStaff < SSE_LIMITS.perStaff && byTicket < SSE_LIMITS.perTicket;
@@ -62,7 +62,7 @@ export interface StaffClientContext {
 export function addClient(
   reply: FastifyReply,
   type: 'staff' | 'public',
-  options?: { ticketAccessToken?: string; staff?: StaffClientContext; ip?: string },
+  options?: { ticketId?: string; staff?: StaffClientContext; ip?: string },
 ): string {
   const id = `sse-${++clientIdCounter}`;
 
@@ -81,7 +81,7 @@ export function addClient(
     id,
     reply,
     type,
-    ticketAccessToken: options?.ticketAccessToken,
+    ticketId: options?.ticketId,
     staffId: options?.staff?.staffId,
     companyScope: options?.staff?.companyScope,
     resolveScope: options?.staff?.resolveScope,
@@ -124,9 +124,9 @@ export function broadcastToStaff(event: string, data: unknown, companyId: string
   }
 }
 
-export function broadcastToTicket(accessToken: string, event: string, data: unknown): void {
+export function broadcastToTicket(ticketId: string, event: string, data: unknown): void {
   for (const client of clients.values()) {
-    if (client.type === 'public' && client.ticketAccessToken === accessToken) {
+    if (client.type === 'public' && client.ticketId === ticketId) {
       try {
         client.reply.raw.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
       } catch {

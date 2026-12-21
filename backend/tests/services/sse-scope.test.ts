@@ -108,7 +108,7 @@ describe('broadcastToStaff — şirket kapsamı', () => {
 
   it('public istemciye staff yayını gitmez', () => {
     const p = fakeReply();
-    addClient(p.reply, 'public', { ticketAccessToken: 'tok' });
+    addClient(p.reply, 'public', { ticketId: 'tok' });
     broadcastToStaff('ticket_created', { subject: 'x' }, 'co-1');
     expect(events(p.written)).toHaveLength(0);
     p.close();
@@ -116,11 +116,11 @@ describe('broadcastToStaff — şirket kapsamı', () => {
 });
 
 describe('broadcastToTicket — public kanal', () => {
-  it('yalnızca eşleşen accessToken sahibine gider', () => {
+  it('yalnızca eşleşen talebin dinleyicisine gider', () => {
     const a = fakeReply();
     const b = fakeReply();
-    addClient(a.reply, 'public', { ticketAccessToken: 'tok-a' });
-    addClient(b.reply, 'public', { ticketAccessToken: 'tok-b' });
+    addClient(a.reply, 'public', { ticketId: 'tok-a' });
+    addClient(b.reply, 'public', { ticketId: 'tok-b' });
 
     broadcastToTicket('tok-a', 'ticket_updated', { status: 'resolved' });
 
@@ -146,16 +146,16 @@ describe('SSE bağlantı sınırları ve oturum sonu', () => {
     const { canAcceptClient, SSE_LIMITS } = await import('../../src/services/sse.service.js');
     const opened: Array<ReturnType<typeof fakeReply>> = [];
     for (let i = 0; i < SSE_LIMITS.perTicket; i++) {
-      expect(canAcceptClient({ ip: '10.9.9.9', ticketAccessToken: 'tok-limit' })).toBe(true);
+      expect(canAcceptClient({ ip: '10.9.9.9', ticketId: 'tok-limit' })).toBe(true);
       const f = fakeReply();
-      addClient(f.reply, 'public', { ticketAccessToken: 'tok-limit', ip: '10.9.9.9' });
+      addClient(f.reply, 'public', { ticketId: 'tok-limit', ip: '10.9.9.9' });
       opened.push(f);
     }
-    expect(canAcceptClient({ ip: '10.9.9.9', ticketAccessToken: 'tok-limit' })).toBe(false);
+    expect(canAcceptClient({ ip: '10.9.9.9', ticketId: 'tok-limit' })).toBe(false);
     // Başka bir talep aynı IP'den hâlâ bağlanabilir (IP sınırı daha yüksek).
-    expect(canAcceptClient({ ip: '10.9.9.9', ticketAccessToken: 'other' })).toBe(true);
+    expect(canAcceptClient({ ip: '10.9.9.9', ticketId: 'other' })).toBe(true);
     opened.forEach((f) => f.close());
-    expect(canAcceptClient({ ip: '10.9.9.9', ticketAccessToken: 'tok-limit' })).toBe(true);
+    expect(canAcceptClient({ ip: '10.9.9.9', ticketId: 'tok-limit' })).toBe(true);
   });
 
   it('pasife alınan personelin akışı keep-alive turunda kapatılır', async () => {

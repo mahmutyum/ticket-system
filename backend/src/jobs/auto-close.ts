@@ -1,3 +1,4 @@
+import { openAccessToken } from '../utils/access-token.js';
 import { TICKET_STATUS_KEYS } from '../config/constants.js';
 import { keysWithClass } from '../services/lookups.js';
 import { type Prisma, type PrismaClient } from '../generated/prisma/client.js';
@@ -25,7 +26,7 @@ import type { EmailJobData } from './queue.js';
 export interface AutoCloseDeps {
   queueEmail: (data: EmailJobData) => Promise<unknown>;
   broadcastStaff: (event: string, data: unknown, companyId: string | null) => void;
-  broadcastTicket: (accessToken: string, event: string, data: unknown) => void;
+  broadcastTicket: (ticketId: string, event: string, data: unknown) => void;
 }
 
 export interface AutoCloseResult {
@@ -47,7 +48,7 @@ const ticketSelect = {
   priority: true,
   companyId: true,
   locale: true,
-  accessToken: true,
+  accessTokenEnc: true,
   createdByEmail: true,
   createdBy: { select: { fullName: true } },
   firstRespondedAt: true,
@@ -64,7 +65,7 @@ const ticketSelect = {
 
 type TicketRow = Prisma.TicketGetPayload<{ select: typeof ticketSelect }>;
 
-const trackingUrl = (accessToken: string) => `${config.CANONICAL_URL}/ticket/${accessToken}`;
+const trackingUrl = (ticket: { accessTokenEnc: string }) => `${config.CANONICAL_URL}/ticket/${openAccessToken(ticket)}`;
 
 export async function runAutoClose(prisma: PrismaClient, now: Date, deps: AutoCloseDeps): Promise<AutoCloseResult> {
   const result: AutoCloseResult = { closed: 0, reminded: 0 };
@@ -102,14 +103,14 @@ export async function runAutoClose(prisma: PrismaClient, now: Date, deps: AutoCl
           ticketNumber: ticket.ticketNumber,
           subject: ticket.subject,
           reasonText: autoCloseReasonText(ticket.locale, reason, days),
-          trackingUrl: trackingUrl(ticket.accessToken),
+          trackingUrl: trackingUrl(ticket),
         },
         ticketId: ticket.id,
         companyId: ticket.companyId,
       });
     }
     deps.broadcastStaff('ticket_updated', { id: ticket.id, ticketNumber: ticket.ticketNumber, status: TICKET_STATUS_KEYS.closed }, ticket.companyId);
-    deps.broadcastTicket(ticket.accessToken, 'ticket_updated', { status: TICKET_STATUS_KEYS.closed, priority: ticket.priority });
+    deps.broadcastTicket(ticket.id, 'ticket_updated', { status: TICKET_STATUS_KEYS.closed, priority: ticket.priority });
   };
 
   for (const company of companies) {
@@ -157,7 +158,7 @@ export async function runAutoClose(prisma: PrismaClient, now: Date, deps: AutoCl
               ticket.locale,
               waitingCloseAfterDays > 0 ? waitingCloseAfterDays - waitingReminderAfterDays : null,
             ),
-            trackingUrl: trackingUrl(ticket.accessToken),
+            trackingUrl: trackingUrl(ticket),
           },
           ticketId: ticket.id,
           companyId: ticket.companyId,

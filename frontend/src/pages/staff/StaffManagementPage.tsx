@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, Edit2, UserX, UserCheck, Building2, KeyRound, Link2, Unlink } from 'lucide-react';
+import { Plus, Edit2, UserX, UserCheck, Building2, KeyRound, Link2, Unlink, ShieldOff } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '../../api/client';
 import { qk } from '../../api/query-keys';
@@ -108,6 +108,19 @@ export default function StaffManagementPage() {
     try {
       await api.post(`/staff/${staff.id}/sso-link-approval`);
       toast.success(t('staffMgmt.toast.ssoLinkApproved', { name: staff.fullName }));
+    } catch (err) {
+      toast.error(getApiError(err, t('common.operationFailed')));
+    }
+  };
+
+  // Telefonunu ve kurtarma kodlarını kaybeden personel için: MFA kurulumu silinir,
+  // tüm oturumları kapanır; kişi (zorunluysa girişte) yeniden kurar.
+  const handleResetMfa = async (staff: Staff) => {
+    if (!confirm(t('staffMgmt.mfaResetConfirm', { name: staff.fullName }))) return;
+    try {
+      await api.post(`/staff/${staff.id}/mfa/reset`);
+      toast.success(t('staffMgmt.toast.mfaReset'));
+      queryClient.invalidateQueries({ queryKey: qk.staff.all });
     } catch (err) {
       toast.error(getApiError(err, t('common.operationFailed')));
     }
@@ -302,6 +315,9 @@ export default function StaffManagementPage() {
                     <span className={`px-2 py-0.5 rounded-full text-xs ${staff.isActive ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>
                       {staff.isActive ? t('common.active') : t('common.inactive')}
                     </span>
+                    <span className={`ml-1 px-2 py-0.5 rounded-full text-xs ${staff.mfaEnabled ? 'bg-blue-100 text-blue-700' : 'bg-gray-100 text-gray-600'}`}>
+                      {staff.mfaEnabled ? t('staffMgmt.mfaOn') : t('staffMgmt.mfaOff')}
+                    </span>
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex gap-1">
@@ -318,6 +334,11 @@ export default function StaffManagementPage() {
                       ) : staff.isActive && (
                         <button onClick={() => handleApproveSsoLink(staff)} className="icon-button min-h-8 min-w-8 border-0" title={t('staffMgmt.ssoApproveLink')} aria-label={t('staffMgmt.aria.ssoApproveLink', { name: staff.fullName })}>
                           <Link2 className="w-4 h-4 text-primary-600" />
+                        </button>
+                      )}
+                      {staff.mfaEnabled && (
+                        <button onClick={() => handleResetMfa(staff)} className="icon-button min-h-8 min-w-8 border-0" title={t('staffMgmt.mfaReset')} aria-label={t('staffMgmt.aria.mfaReset', { name: staff.fullName })}>
+                          <ShieldOff className="w-4 h-4 text-amber-600" />
                         </button>
                       )}
                       <button onClick={() => handleToggleActive(staff.id, staff.isActive)} className="icon-button min-h-8 min-w-8 border-0" title={staff.isActive ? t('staffMgmt.deactivate') : t('staffMgmt.activate')} aria-label={staff.isActive ? t('staffMgmt.aria.deactivate', { name: staff.fullName }) : t('staffMgmt.aria.activate', { name: staff.fullName })}>

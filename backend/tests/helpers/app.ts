@@ -35,7 +35,9 @@ export function buildTestApp(prismaStub: any, redisStub: any = {}): FastifyInsta
  * refresh token access olarak kullanılamıyor. `sid` oturum kimliği (çoklu cihaz).
  */
 export function tokenFor(role: StaffRole, id = 'staff-1', email = `${role}@test.local`): string {
-  return jwt.sign({ id, email, role, type: 'access', sid: 'test-session' }, config.JWT_SECRET, {
+  // `mfa: true`: MFA zorunluluğu denetimi yalnızca claim'i olmayan oturumlar için ayar
+  // okur; testlerin çoğu o yolu sınamaz (bkz. mfa-enforcement.test.ts).
+  return jwt.sign({ id, email, role, type: 'access', sid: 'test-session', mfa: true }, config.JWT_SECRET, {
     expiresIn: '15m',
   });
 }

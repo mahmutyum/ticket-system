@@ -478,7 +478,9 @@ export const ticketRoutes: FastifyPluginAsyncZod = async (app) => {
     }
 
     const {
-      accessToken: _accessToken,
+      accessTokenHash: _accessTokenHash,
+      accessTokenEnc: _accessTokenEnc,
+      legacyAccessToken: _legacyAccessToken,
       accessTokenExpiresAt: _accessTokenExpiresAt,
       createdBy,
       attachments,
@@ -604,7 +606,7 @@ export const ticketRoutes: FastifyPluginAsyncZod = async (app) => {
         await emitTicketChanges(app.prisma, child.id, child, { status: body.status });
         await maybeSendSurvey(app.prisma, child.id, queueEmail);
         broadcastToStaff('ticket_updated', { id: child.id, ticketNumber: child.ticketNumber, status: body.status }, child.companyId);
-        broadcastToTicket(child.accessToken, 'ticket_updated', { status: body.status, priority: child.priority });
+        broadcastToTicket(child.id, 'ticket_updated', { status: body.status, priority: child.priority });
       }
     }
 
@@ -621,13 +623,15 @@ export const ticketRoutes: FastifyPluginAsyncZod = async (app) => {
       priority: ticket.priority,
       assignedTo: ticket.assignedTo?.fullName,
     }, ticket.companyId);
-    broadcastToTicket(currentTicket.accessToken, 'ticket_updated', {
+    broadcastToTicket(ticket.id, 'ticket_updated', {
       status: ticket.status,
       priority: ticket.priority,
     });
 
     const {
-      accessToken: _accessToken,
+      accessTokenHash: _accessTokenHash,
+      accessTokenEnc: _accessTokenEnc,
+      legacyAccessToken: _legacyAccessToken,
       accessTokenExpiresAt: _accessTokenExpiresAt,
       ...safeTicket
     } = ticket;

@@ -1,3 +1,4 @@
+import { hashAccessToken } from '../../src/utils/access-token.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
@@ -33,7 +34,7 @@ beforeAll(async () => {
   });
   expect(created.statusCode, created.body).toBe(201);
   accessToken = created.json().data.accessToken;
-  ticketId = (await prisma.ticket.findUniqueOrThrow({ where: { accessToken } })).id;
+  ticketId = (await prisma.ticket.findUniqueOrThrow({ where: { accessTokenHash: hashAccessToken(accessToken) } })).id;
 });
 
 afterAll(async () => {

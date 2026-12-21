@@ -2,6 +2,8 @@ import type Redis from 'ioredis';
 import { decrypt } from '../../utils/crypto.js';
 import { verifyTotp } from '../../utils/totp.js';
 import { nanoid } from 'nanoid';
+import crypto from 'node:crypto';
+import type { PrismaClient } from '../../generated/prisma/client.js';
 
 /**
  * Giriş sırasındaki TOTP doğrulaması (yerel parola ve LDAP girişleri ortak).
@@ -71,4 +73,59 @@ export async function verifyAndConsumeTotp(redis: Redis, staffId: string, secret
   if (!verifyTotp(decrypt(secretEnc), code)) return false;
   const fresh = await redis.set(usedKey(staffId, code), '1', 'EX', USED_CODE_TTL_SECONDS, 'NX');
   return fresh === 'OK';
+}
+
+/**
+ * MFA kurtarma kodları (v1.4).
+ *
+ * Telefonunu kaybeden biri eskiden yalnızca veritabanı müdahalesiyle kurtarılabiliyordu.
+ * Etkinleştirmede RECOVERY_CODE_COUNT adet tek kullanımlık kod üretilir; kodlar bir kez
+ * gösterilir, yalnızca SHA-256 özetleri saklanır (kod ~50 bit rastgele — parola değil,
+ * hızlı özet yeterli). Girişte TOTP yerine kullanılabilir; kullanılan kod silinir ve
+ * hatalı denemeler TOTP ile AYNI sayaçlara yazılır (kilit, denetim).
+ */
+export const RECOVERY_CODE_COUNT = 10;
+/** Karışan karakterler (0/O, 1/I/L) yok. */
+const RECOVERY_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+
+export function generateRecoveryCodes(count = RECOVERY_CODE_COUNT): string[] {
+  return Array.from({ length: count }, () => {
+    const chars = Array.from({ length: 10 }, () => RECOVERY_ALPHABET[crypto.randomInt(RECOVERY_ALPHABET.length)]).join('');
+    return `${chars.slice(0, 5)}-${chars.slice(5)}`;
+  });
+}
+
+/** Kullanıcı kodu tiresiz / küçük harfle yazabilir. */
+export function normalizeRecoveryCode(code: string): string {
+  return code.toUpperCase().replace(/[^A-Z0-9]/g, '');
+}
+
+export function hashRecoveryCode(code: string): string {
+  return crypto.createHash('sha256').update(normalizeRecoveryCode(code), 'utf8').digest('hex');
+}
+
+/** 6 haneli sayı TOTP'dir; kurtarma kodu 10 karakterlidir. */
+export function isTotpCode(code: string): boolean {
+  return /^\d{6}$/.test(code);
+}
+
+/**
+ * Kurtarma kodunu TÜKETİR. Güncelleme koşulludur (`has`): aynı kodla eşzamanlı iki
+ * istekten yalnızca biri satırı günceller. Dönen değer kalan kod sayısıdır; kod
+ * geçersizse null.
+ */
+export async function consumeRecoveryCode(
+  prisma: Pick<PrismaClient, 'staff'>,
+  staff: { id: string; mfaRecoveryCodes: string[] },
+  code: string,
+): Promise<number | null> {
+  if (normalizeRecoveryCode(code).length !== 10) return null;
+  const hash = hashRecoveryCode(code);
+  if (!staff.mfaRecoveryCodes.includes(hash)) return null;
+  const remaining = staff.mfaRecoveryCodes.filter((h) => h !== hash);
+  const updated = await prisma.staff.updateMany({
+    where: { id: staff.id, mfaRecoveryCodes: { has: hash } },
+    data: { mfaRecoveryCodes: { set: remaining } },
+  });
+  return updated.count === 1 ? remaining.length : null;
 }

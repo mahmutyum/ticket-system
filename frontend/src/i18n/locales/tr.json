@@ -146,7 +146,8 @@
     "backups": "Yedekler",
     "dictionaries": "Sözlükler",
     "kb": "Bilgi Bankası",
-    "assets": "Varlıklar"
+    "assets": "Varlıklar",
+    "auditLog": "Denetim Kaydı"
   },
   "layout": {
     "appName": "IT Destek",
@@ -161,7 +162,9 @@
     "general": "Genel",
     "mfaWarningTitle": "İki adımlı doğrulama (MFA) kapalı",
     "mfaWarningBody": "Yönetici ve şifre kasası yetkiniz var. Hesabınızı korumak için MFA kurmanız önerilir.",
-    "mfaSetupNow": "Şimdi kur"
+    "mfaSetupNow": "Şimdi kur",
+    "mfaRequiredTitle": "İki adımlı doğrulama (MFA) zorunlu",
+    "mfaRequiredBody": "Rolünüz için MFA zorunlu kılındı. Panelin geri kalanına erişmek için aşağıdan MFA kurulumunu tamamlayın."
   },
   "publicLayout": {
     "appName": "IT Destek Sistemi",
@@ -203,6 +206,20 @@
       "identity_conflict": "Bu e-posta başka bir kurumsal kimliğe bağlı",
       "link_not_allowed": "Bu hesabın kurumsal kimlikle bağlanması yönetici onayı gerektiriyor; yöneticinize başvurun",
       "session": "Oturum açılamadı"
-    }
+    },
+    "recoveryCode": "Kurtarma kodu",
+    "useRecoveryCode": "Telefonuma erişemiyorum — kurtarma kodu kullan",
+    "useAuthenticator": "Authenticator kodu kullan",
+    "mfaSetupRequired": "Devam etmek için MFA kurmanız gerekiyor"
+  },
+  "stepUp": {
+    "title": "Kimliğinizi doğrulayın",
+    "description": "Kasadaki şifreleri görüntülemek için kimliğinizi yeniden doğrulamanız gerekiyor. Doğrulama birkaç dakika geçerlidir.",
+    "code": "Authenticator kodu (6 hane)",
+    "password": "Hesap parolanız",
+    "confirm": "Doğrula",
+    "verifying": "Doğrulanıyor…",
+    "failed": "Doğrulama başarısız",
+    "ssoHint": "Kurumsal hesapla (SSO) giriyorsanız ve yerel parolanız yoksa çıkış yapıp yeniden giriş yapın ya da Hesabım sayfasından MFA kurun."
   }
 }

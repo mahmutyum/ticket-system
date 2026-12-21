@@ -27,7 +27,8 @@
       "companiesUpdated": "Şirket atamaları güncellendi",
       "updateFailed": "Güncelleme başarısız",
       "ssoLinkApproved": "{{name}} 24 saat içinde SSO ile ilk girişinde hesabına bağlanacak",
-      "ssoUnlinked": "SSO bağlantısı kaldırıldı"
+      "ssoUnlinked": "SSO bağlantısı kaldırıldı",
+      "mfaReset": "MFA sıfırlandı; personel yeniden kurabilir"
     },
     "aria": {
       "companyAssignment": "{{name}} şirket ataması",
@@ -35,7 +36,8 @@
       "deactivate": "{{name}} deaktif et",
       "activate": "{{name}} aktif et",
       "ssoApproveLink": "{{name}} için SSO bağlamaya izin ver",
-      "ssoUnlink": "{{name}} SSO bağlantısını kaldır"
+      "ssoUnlink": "{{name}} SSO bağlantısını kaldır",
+      "mfaReset": "{{name}} MFA'sını sıfırla"
     },
     "sso": {
       "button": "SSO / Dizin",
@@ -85,11 +87,17 @@
       "jit": "İlk girişte personel kaydı oluştur (JIT)",
       "jitHint": "Yalnızca bir rol eşlemesi tutan kullanıcılar için.",
       "saved": "Sağlayıcı kaydedildi",
-      "saveFailed": "İşlem başarısız"
+      "saveFailed": "İşlem başarısız",
+      "mfaRequiredHeading": "MFA zorunlu roller",
+      "mfaRequiredHint": "Seçilen rollerdeki hesaplar MFA kurmadan panelin geri kalanına erişemez. SSO (OIDC/SAML) ile girişte ikinci faktör kimlik sağlayıcıya devredilir."
     },
     "ssoApproveLink": "SSO bağlamaya izin ver (24 saat, tek seferlik)",
     "ssoUnlink": "SSO bağlantısını kaldır",
-    "ssoUnlinkConfirm": "{{name}} hesabının kurumsal kimlik bağlantısı kaldırılsın mı? Açık oturumları kapatılır."
+    "ssoUnlinkConfirm": "{{name}} hesabının kurumsal kimlik bağlantısı kaldırılsın mı? Açık oturumları kapatılır.",
+    "mfaOn": "MFA açık",
+    "mfaOff": "MFA yok",
+    "mfaReset": "MFA'yı sıfırla",
+    "mfaResetConfirm": "{{name}} için MFA kurulumu ve kurtarma kodları silinecek, tüm oturumları kapatılacak. Devam edilsin mi?"
   },
   "en": {
     "eyebrow": "Access management",
@@ -119,7 +127,8 @@
       "companiesUpdated": "Company assignments updated",
       "updateFailed": "Update failed",
       "ssoLinkApproved": "{{name}} will be linked on their first SSO sign-in within 24 hours",
-      "ssoUnlinked": "SSO link removed"
+      "ssoUnlinked": "SSO link removed",
+      "mfaReset": "MFA reset; the staff member can set it up again"
     },
     "aria": {
       "companyAssignment": "{{name}} company assignment",
@@ -127,7 +136,8 @@
       "deactivate": "{{name}} deactivate",
       "activate": "{{name}} activate",
       "ssoApproveLink": "Allow SSO linking for {{name}}",
-      "ssoUnlink": "Remove SSO link of {{name}}"
+      "ssoUnlink": "Remove SSO link of {{name}}",
+      "mfaReset": "Reset MFA of {{name}}"
     },
     "sso": {
       "button": "SSO / Directory",
@@ -177,10 +187,16 @@
       "jit": "Create staff account on first sign-in (JIT)",
       "jitHint": "Only for users matching a role mapping.",
       "saved": "Provider saved",
-      "saveFailed": "Operation failed"
+      "saveFailed": "Operation failed",
+      "mfaRequiredHeading": "Roles that require MFA",
+      "mfaRequiredHint": "Accounts in the selected roles cannot access the rest of the panel until they set up MFA. With SSO (OIDC/SAML) sign-in the second factor is delegated to the identity provider."
     },
     "ssoApproveLink": "Allow SSO linking (24 hours, one-time)",
     "ssoUnlink": "Remove SSO link",
-    "ssoUnlinkConfirm": "Remove the organization identity link of {{name}}? Their open sessions will be closed."
+    "ssoUnlinkConfirm": "Remove the organization identity link of {{name}}? Their open sessions will be closed.",
+    "mfaOn": "MFA on",
+    "mfaOff": "No MFA",
+    "mfaReset": "Reset MFA",
+    "mfaResetConfirm": "The MFA setup and recovery codes of {{name}} will be removed and all their sessions closed. Continue?"
   }
 }

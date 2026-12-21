@@ -1,3 +1,4 @@
+import { openAccessToken } from '../../utils/access-token.js';
 import { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { nanoid } from 'nanoid';
@@ -89,15 +90,17 @@ export const myTicketsRoutes: FastifyPluginAsyncZod = async (app) => {
       return reply.status(404).send({ success: false, error: t(request, 'my_tickets.expired') });
     }
     const { email } = JSON.parse(raw) as { email: string };
-    const tickets = await app.prisma.ticket.findMany({
+    const rows = await app.prisma.ticket.findMany({
       where: { createdByEmail: email },
       orderBy: { createdAt: 'desc' },
       take: 50,
       select: {
         id: true, ticketNumber: true, subject: true, status: true, priority: true,
-        createdAt: true, accessToken: true, company: { select: { name: true } },
+        createdAt: true, accessTokenEnc: true, company: { select: { name: true } },
       },
     });
+    // Yanıt sözleşmesi değişmez: istemci ham token'ı alır, DB'de yalnızca şifreli hâli durur.
+    const tickets = rows.map(({ accessTokenEnc, ...rest }) => ({ ...rest, accessToken: openAccessToken({ accessTokenEnc }) }));
     reply.send({ success: true, data: { email, tickets } });
   });
 };

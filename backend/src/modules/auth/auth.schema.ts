@@ -26,7 +26,34 @@ export const changePasswordSchema = z.object({
 
 export const mfaVerifySchema = z.object({
   challenge: z.string().min(16),
-  code: z.string().regex(/^\d{6}$/, 'Kod 6 haneli olmalı'),
+  // 6 haneli TOTP ya da tek kullanımlık kurtarma kodu (XXXXX-XXXXX).
+  code: z.string().trim().min(6).max(32),
+});
+
+/** Hassas işlem öncesi yeniden doğrulama: MFA'lı hesap `code`, MFA'sız hesap `password` gönderir. */
+export const stepUpSchema = z.object({
+  password: z.string().min(1).max(200).optional(),
+  code: z.string().regex(/^\d{6}$/).optional(),
+}).refine((v) => v.password !== undefined || v.code !== undefined, { message: 'Parola veya kod gerekli' });
+
+export const stepUpResponseSchema = z.object({
+  success: z.literal(true),
+  data: z.object({ expiresInSeconds: z.number().int() }),
+});
+
+export const recoveryCodesResponseSchema = z.object({
+  success: z.literal(true),
+  data: z.object({ recoveryCodes: z.array(z.string()) }),
+});
+
+export const mfaStatusResponseSchema = z.object({
+  success: z.literal(true),
+  data: z.object({
+    enabled: z.boolean(),
+    recoveryCodesRemaining: z.number().int(),
+    /** Bu hesabın rolü için MFA zorunlu mu (kapatma engellenir). */
+    required: z.boolean(),
+  }),
 });
 
 export const mfaCodeSchema = z.object({ code: z.string().regex(/^\d{6}$/) });
@@ -66,6 +93,8 @@ export const loginResponseSchema = z.object({
       user: staffProfileSchema,
       // Sunucu tarafı bayrağı; kapalıysa istemci uyarıyı hiç göstermez.
       mfaWarningEnabled: z.boolean(),
+      // Rol için MFA zorunlu ama hesapta kurulu değil: yalnızca kurulum uçları açık.
+      mfaSetupRequired: z.boolean(),
     }),
   ]),
 });
@@ -77,6 +106,7 @@ export const refreshResponseSchema = z.object({
     // Sayfa yenilendiğinde kullanıcı + MFA durumu tazelensin diye geri döner.
     user: staffProfileSchema.optional(),
     mfaWarningEnabled: z.boolean().optional(),
+    mfaSetupRequired: z.boolean().optional(),
   }),
 });
 

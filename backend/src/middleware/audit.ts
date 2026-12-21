@@ -1,5 +1,6 @@
 import { prisma } from '../db.js';
 import { Prisma } from '../generated/prisma/client.js';
+import { sealAuditChain } from '../services/audit-chain.js';
 
 export async function createAuditLog(params: {
   entityType: string;
@@ -22,6 +23,14 @@ export async function createAuditLog(params: {
     });
   } catch (err) {
     console.error('Audit log error:', err);
+    return;
+  }
+  // Kayıt hemen zincire mühürlenir (v1.4). Mühürleme hatası kaydı geçersiz kılmaz:
+  // kayıt mühürsüz kalır ve bir sonraki yazımda / doğrulamada mühürlenir.
+  try {
+    await sealAuditChain(prisma);
+  } catch (err) {
+    console.error('Audit seal error:', err);
   }
 }
 

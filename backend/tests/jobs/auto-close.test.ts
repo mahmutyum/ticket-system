@@ -1,3 +1,4 @@
+import { encrypt } from '../../src/utils/crypto.js';
 import { describe, it, expect, vi } from 'vitest';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import { runAutoClose } from '../../src/jobs/auto-close.js';
@@ -21,7 +22,7 @@ function ticket(overrides: Row = {}): Row {
     priority: 'medium',
     companyId: 'co-1',
     locale: 'en',
-    accessToken: 'tok',
+    accessTokenEnc: encrypt('tok'),
     createdByEmail: 'user@acme.com',
     createdBy: { fullName: 'User' },
     firstRespondedAt: new Date('2026-07-01T10:00:00Z'),
@@ -87,7 +88,7 @@ describe('runAutoClose', () => {
     }));
     // CC izleyicisi de bilgilendirilir.
     expect(d.queueEmail).toHaveBeenCalledWith(expect.objectContaining({ to: 'cc@acme.com', templateSlug: 'ticket_auto_closed' }));
-    expect(d.broadcastTicket).toHaveBeenCalledWith('tok', 'ticket_updated', expect.objectContaining({ status: 'closed' }));
+    expect(d.broadcastTicket).toHaveBeenCalledWith('t1', 'ticket_updated', expect.objectContaining({ status: 'closed' }));
     expect(result.closed).toBe(1);
   });
 

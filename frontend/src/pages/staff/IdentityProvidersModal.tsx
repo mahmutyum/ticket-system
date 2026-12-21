@@ -111,6 +111,14 @@ function toPayload(f: FormState) {
   };
 }
 
+type AuthSettings = { localLoginDisabled: boolean; mfaRequiredRoles: string[] };
+
+const MFA_ROLES = [
+  { value: 'admin', labelKey: 'layout.roleAdmin' },
+  { value: 'it_manager', labelKey: 'layout.roleManager' },
+  { value: 'it_staff', labelKey: 'layout.roleStaff' },
+] as const;
+
 export function IdentityProvidersModal({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation();
   const labels = useEnumLabels();
@@ -123,7 +131,7 @@ export function IdentityProvidersModal({ onClose }: { onClose: () => void }) {
     queryKey: ['identity-providers'],
     queryFn: async () => (await api.get('/auth/sso/admin/providers')).data.data,
   });
-  const { data: settings } = useQuery<{ localLoginDisabled: boolean }>({
+  const { data: settings } = useQuery<AuthSettings>({
     queryKey: ['auth-settings'],
     queryFn: async () => (await api.get('/auth/sso/admin/settings')).data.data,
   });
@@ -162,13 +170,24 @@ export function IdentityProvidersModal({ onClose }: { onClose: () => void }) {
     }
   };
 
-  const toggleLocal = async (localLoginDisabled: boolean) => {
+  // Ayar gövdesi BÜTÜN olarak gönderilir: eksik alan sunucuda varsayılana düşer,
+  // yani yalnızca birini göndermek diğerini sessizce sıfırlardı.
+  const saveSettings = async (patch: Partial<AuthSettings>) => {
     try {
-      const res = await api.put('/auth/sso/admin/settings', { localLoginDisabled });
+      const res = await api.put('/auth/sso/admin/settings', {
+        localLoginDisabled: !!settings?.localLoginDisabled,
+        mfaRequiredRoles: settings?.mfaRequiredRoles ?? [],
+        ...patch,
+      });
       queryClient.setQueryData(['auth-settings'], res.data.data);
     } catch (err) {
       toast.error(getApiError(err, t('staffMgmt.sso.saveFailed')));
     }
+  };
+  const toggleLocal = (localLoginDisabled: boolean) => saveSettings({ localLoginDisabled });
+  const toggleMfaRole = (role: string, required: boolean) => {
+    const current = settings?.mfaRequiredRoles ?? [];
+    return saveSettings({ mfaRequiredRoles: required ? [...new Set([...current, role])] : current.filter((r) => r !== role) });
   };
 
   const mappingRow = (kind: 'roleMappings' | 'companyMappings', index: number, mapping: Mapping) => (
@@ -234,6 +253,19 @@ export function IdentityProvidersModal({ onClose }: { onClose: () => void }) {
               <input type="checkbox" className="mt-0.5" checked={!!settings?.localLoginDisabled} onChange={e => void toggleLocal(e.target.checked)} />
               <span>{t('staffMgmt.sso.localDisabled')}<span className="mt-1 block text-muted">{t('staffMgmt.sso.localDisabledHint')}</span></span>
             </label>
+            <fieldset className="border-t border-subtle pt-3 text-xs">
+              <legend className="font-medium">{t('staffMgmt.sso.mfaRequiredHeading')}</legend>
+              <div className="mt-2 space-y-1">
+                {MFA_ROLES.map((role) => (
+                  <label key={role.value} className="flex items-center gap-2">
+                    <input type="checkbox" checked={settings?.mfaRequiredRoles?.includes(role.value) ?? false}
+                      onChange={e => void toggleMfaRole(role.value, e.target.checked)} />
+                    <span>{t(role.labelKey)}</span>
+                  </label>
+                ))}
+              </div>
+              <p className="mt-2 text-muted">{t('staffMgmt.sso.mfaRequiredHint')}</p>
+            </fieldset>
           </aside>
 
           {form ? (

@@ -22,6 +22,7 @@ import {
   Clock3,
   DatabaseBackup,
   BookMarked,
+  ScrollText,
 } from 'lucide-react';
 import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -49,6 +50,7 @@ const navItems: NavItem[] = [
   { path: '/staff/scheduled-jobs', labelKey: 'nav.scheduledJobs', icon: Clock3, roles: ['admin'] },
   { path: '/staff/backups', labelKey: 'nav.backups', icon: DatabaseBackup, roles: ['admin'] },
   { path: '/staff/dictionaries', labelKey: 'nav.dictionaries', icon: BookMarked, roles: ['admin'] },
+  { path: '/staff/audit-log', labelKey: 'nav.auditLog', icon: ScrollText, roles: ['admin'] },
   { path: '/staff/account', labelKey: 'nav.account', icon: ShieldCheck },
 ];
 
@@ -57,7 +59,7 @@ export default function StaffLayout() {
   const location = useLocation();
   const navigate = useNavigate();
   const { t, i18n } = useTranslation();
-  const { user, logout, mfaWarningEnabled } = useAuthStore();
+  const { user, logout, mfaWarningEnabled, mfaSetupRequired } = useAuthStore();
   const { theme, toggle } = useTheme();
 
   // Personel arayüz dilini değiştirdiğinde bildirim dilini (staff.locale) senkronla:
@@ -221,6 +223,15 @@ export default function StaffLayout() {
                 >
                   {t('layout.mfaSetupNow')}
                 </Link>
+              </div>
+            )}
+            {mfaSetupRequired && (
+              <div role="alert" className="mb-4 flex items-start gap-3 rounded-control border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-900 dark:border-red-500/40 dark:bg-red-500/10 dark:text-red-200">
+                <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0" />
+                <div className="flex-1">
+                  <p className="font-semibold">{t('layout.mfaRequiredTitle')}</p>
+                  <p>{t('layout.mfaRequiredBody')}</p>
+                </div>
               </div>
             )}
             <Outlet />

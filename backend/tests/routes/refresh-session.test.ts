@@ -21,7 +21,11 @@ const STAFF = {
 };
 
 async function makeApp(redis: FakeRedis) {
-  const prisma = { staff: { findUnique: vi.fn(async () => STAFF) } };
+  const prisma = {
+    staff: { findUnique: vi.fn(async () => STAFF) },
+    // Yenileme `mfaSetupRequired` için giriş ayarını okur (varsayılan: zorunluluk yok).
+    systemSetting: { findUnique: vi.fn(async () => null) },
+  };
   const app = buildTestApp(prisma, redis);
   const { authRoutes } = await import('../../src/modules/auth/auth.routes.js');
   app.register(authRoutes, { prefix: '/auth' });
@@ -39,7 +43,7 @@ describe('refresh rotasyonu', () => {
   it('rotasyonla döner; eski token yarış penceresinde tekrar döndürmeden kabul edilir', async () => {
     const redis = new FakeRedis();
     const app = await makeApp(redis);
-    const first = generateTokens({ id: STAFF.id, email: STAFF.email, role: 'admin' }, 'sid1').refreshToken;
+    const first = generateTokens({ id: STAFF.id, email: STAFF.email, role: 'admin', mfa: false }, 'sid1').refreshToken;
     await redis.set(refreshKey(STAFF.id, 'sid1'), first);
 
     const r1 = await refresh(app, first);
@@ -58,7 +62,7 @@ describe('refresh rotasyonu', () => {
   it('pencere dışında eski token yeniden kullanılırsa oturum kapatılır ve denetime yazılır', async () => {
     const redis = new FakeRedis();
     const app = await makeApp(redis);
-    const first = generateTokens({ id: STAFF.id, email: STAFF.email, role: 'admin' }, 'sid1').refreshToken;
+    const first = generateTokens({ id: STAFF.id, email: STAFF.email, role: 'admin', mfa: false }, 'sid1').refreshToken;
     await redis.set(refreshKey(STAFF.id, 'sid1'), first);
     const second = cookieOf(await refresh(app, first));
     await redis.del(refreshPrevKey(STAFF.id, 'sid1')); // yarış penceresi doldu
@@ -84,7 +88,7 @@ describe('refresh rotasyonu', () => {
     const redis = new FakeRedis();
     const app = await makeApp(redis);
     const start = Math.floor(Date.now() / 1000) - 1000;
-    const token = generateTokens({ id: STAFF.id, email: STAFF.email, role: 'admin' }, 'sid2', start).refreshToken;
+    const token = generateTokens({ id: STAFF.id, email: STAFF.email, role: 'admin', mfa: false }, 'sid2', start).refreshToken;
     await redis.set(refreshKey(STAFF.id, 'sid2'), token);
     const next = cookieOf(await refresh(app, token));
     expect((jwt.decode(next) as { sst: number }).sst).toBe(start);

@@ -146,7 +146,8 @@
     "backups": "Backups",
     "dictionaries": "Dictionaries",
     "kb": "Knowledge Base",
-    "assets": "Assets"
+    "assets": "Assets",
+    "auditLog": "Audit Log"
   },
   "layout": {
     "appName": "IT Support",
@@ -161,7 +162,9 @@
     "general": "General",
     "mfaWarningTitle": "Two-factor authentication (MFA) is off",
     "mfaWarningBody": "You have administrator and password vault access. Enabling MFA is strongly recommended to protect your account.",
-    "mfaSetupNow": "Set up now"
+    "mfaSetupNow": "Set up now",
+    "mfaRequiredTitle": "Two-factor authentication (MFA) is required",
+    "mfaRequiredBody": "MFA is mandatory for your role. Complete the MFA setup below to access the rest of the panel."
   },
   "publicLayout": {
     "appName": "IT Support System",
@@ -203,6 +206,20 @@
       "identity_conflict": "This email is linked to a different organization identity",
       "link_not_allowed": "Linking this account to the organization identity requires administrator approval; contact your administrator",
       "session": "Could not sign in"
-    }
+    },
+    "recoveryCode": "Recovery code",
+    "useRecoveryCode": "I can't access my phone — use a recovery code",
+    "useAuthenticator": "Use an authenticator code",
+    "mfaSetupRequired": "You need to set up MFA to continue"
+  },
+  "stepUp": {
+    "title": "Verify your identity",
+    "description": "You need to re-verify your identity to reveal vault passwords. The verification stays valid for a few minutes.",
+    "code": "Authenticator code (6 digits)",
+    "password": "Your account password",
+    "confirm": "Verify",
+    "verifying": "Verifying…",
+    "failed": "Verification failed",
+    "ssoHint": "If you sign in with an organization account (SSO) and have no local password, sign out and back in, or set up MFA on the Account page."
   }
 }

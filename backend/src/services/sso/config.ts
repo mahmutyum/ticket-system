@@ -89,5 +89,11 @@ export function parseProviderConfig<T extends IdentityProviderType>(type: T, raw
 export const authSettingsSchema = z.object({
   /** Yerel parola girişi kapalı mı? Admin hesapları acil durum için her zaman girebilir. */
   localLoginDisabled: z.boolean().default(false),
+  /**
+   * MFA'nın ZORUNLU olduğu roller (v1.4). Bu rollerdeki bir hesap MFA kurmadan
+   * oturum açabilir ama yalnızca MFA kurulum uçlarına erişir (plugins/auth.ts).
+   * OIDC/SAML oturumlarında ikinci faktör IdP'ye devredildiği için kural sağlanmış sayılır.
+   */
+  mfaRequiredRoles: z.array(z.enum(['admin', 'it_manager', 'it_staff'])).max(3).default([]),
 });
 export type AuthSettings = z.infer<typeof authSettingsSchema>;

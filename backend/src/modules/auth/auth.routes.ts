@@ -1,7 +1,7 @@
 import { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import bcrypt from 'bcrypt';
 import type Redis from 'ioredis';
-import { staffLoginSchema, refreshTokenSchema, changePasswordSchema, mfaVerifySchema, mfaEnableSchema, disableMfaSchema, loginResponseSchema, refreshResponseSchema, sessionsResponseSchema, revokedSessionsResponseSchema, mfaSetupResponseSchema, updateLocaleSchema } from './auth.schema.js';
+import { staffLoginSchema, refreshTokenSchema, changePasswordSchema, mfaVerifySchema, mfaEnableSchema, disableMfaSchema, loginResponseSchema, refreshResponseSchema, sessionsResponseSchema, revokedSessionsResponseSchema, mfaSetupResponseSchema, updateLocaleSchema, stepUpSchema, stepUpResponseSchema, recoveryCodesResponseSchema, mfaStatusResponseSchema } from './auth.schema.js';
 import { commonErrorResponses, errorResponseSchema, successResponseSchema } from '../../utils/api-schema.js';
 import {
   generateTokens,
@@ -14,11 +14,18 @@ import { createAuditLog } from '../../middleware/audit.js';
 import { decrypt, encrypt } from '../../utils/crypto.js';
 import { generateTotpSecret, totpUri, verifyTotp } from '../../utils/totp.js';
 import { t } from '../../i18n/index.js';
-import { issueSession, REFRESH_GRACE_SECONDS, refreshPrevKey, refreshTtlFor } from './session.js';
-import { getAuthSettings } from '../../services/system-settings.js';
+import { issueSession, mfaSetupRequired, REFRESH_GRACE_SECONDS, refreshPrevKey, refreshTtlFor } from './session.js';
+import { getAuthSettings, isMfaRequiredForRole } from '../../services/system-settings.js';
+import {
+  clearStepUpFailures, grantStepUp, isStepUpLocked, recordStepUpFailure, STEP_UP_TTL_SECONDS,
+} from './step-up.js';
 import {
   clearMfaFailures,
   consumeMfaChallenge,
+  consumeRecoveryCode,
+  generateRecoveryCodes,
+  hashRecoveryCode,
+  isTotpCode,
   createMfaChallenge,
   isMfaLocked,
   readMfaChallenge,
@@ -170,10 +177,18 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
       return reply.status(429).send({ success: false, error: t(request, 'auth.account_locked') });
     }
     const staff = await app.prisma.staff.findUnique({ where: { id: staffId } });
-    const valid = Boolean(
-      staff?.isActive && staff.mfaEnabled && staff.mfaSecretEnc &&
-      (await verifyAndConsumeTotp(app.redis, staff.id, staff.mfaSecretEnc, body.code)),
-    );
+    // 6 haneli kod TOTP'dir; diğer her şey tek kullanımlık kurtarma kodu olarak denenir.
+    // İkisi de aynı hata sayaçlarına yazılır — kurtarma kodu kaba kuvvet için arka kapı değildir.
+    let valid = false;
+    let recoveryRemaining: number | null = null;
+    if (staff?.isActive && staff.mfaEnabled && staff.mfaSecretEnc) {
+      if (isTotpCode(body.code)) {
+        valid = await verifyAndConsumeTotp(app.redis, staff.id, staff.mfaSecretEnc, body.code);
+      } else {
+        recoveryRemaining = await consumeRecoveryCode(app.prisma, staff, body.code);
+        valid = recoveryRemaining !== null;
+      }
+    }
     if (!staff || !valid) {
       const { locked, accountFailures } = await recordMfaFailure(app.redis, body.challenge, staffId);
       await createAuditLog({
@@ -191,6 +206,12 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
     }
     await consumeMfaChallenge(app.redis, body.challenge);
     await clearMfaFailures(app.redis, staff.id);
+    if (recoveryRemaining !== null) {
+      await createAuditLog({
+        entityType: 'auth', entityId: staff.id, action: 'mfa_recovery_code_used',
+        changes: { remaining: recoveryRemaining }, performedBy: staff.email, ipAddress: ip,
+      });
+    }
     reply.send({ success: true, data: await issueSession(app, reply, staff) });
   });
 
@@ -260,8 +281,11 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
 
       // Rol DB'den YENİDEN okunur. Rol değiştiğinde access token'lar
       // geçersizleştirilir; istemci buraya düşer ve GÜNCEL rolüyle devam eder.
+      // `mfa` de yeniden hesaplanır: kullanıcı MFA'yı az önce kurduysa / kapattıysa
+      // yeni access token bunu yansıtır. IdP oturumu (sso) ikinci faktörü devretmiştir.
+      const mfa = staff.mfaEnabled || payload.sso === true;
       const tokens = generateTokens(
-        { id: staff.id, email: staff.email, role: staff.role },
+        { id: staff.id, email: staff.email, role: staff.role, mfa, sso: payload.sso === true },
         payload.sid,
         sessionStart,
       );
@@ -301,6 +325,7 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
               locale: staff.locale,
             },
             mfaWarningEnabled: config.MFA_WARNING_ENABLED,
+            mfaSetupRequired: await mfaSetupRequired(app, staff.role, mfa),
           },
         });
     } catch {
@@ -312,6 +337,7 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
   // böylece e-posta/SMS bildirimleri personelin panelde kullandığı dilde gider.
   app.patch('/staff/preferences', {
     preValidation: [app.authenticate],
+    config: { allowWithoutMfa: true },
     schema: {
       body: updateLocaleSchema,
       tags: ['Auth'],
@@ -329,6 +355,7 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
   // Staff logout — YALNIZCA bu oturumu kapatır, diğer cihazlar etkilenmez.
   app.post('/staff/logout', {
     preValidation: [app.authenticate],
+    config: { allowWithoutMfa: true },
     schema: {
       tags: ['Auth'],
       summary: 'Geçerli personel oturumunu kapatır',
@@ -344,6 +371,7 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
 
   app.get('/staff/sessions', {
     preValidation: [app.authenticate],
+    config: { allowWithoutMfa: true },
     schema: {
       tags: ['Auth'],
       summary: 'Aktif personel oturumlarını listeler',
@@ -362,6 +390,7 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
 
   app.delete('/staff/sessions/others', {
     preValidation: [app.authenticate],
+    config: { allowWithoutMfa: true },
     schema: {
       tags: ['Auth'],
       summary: 'Geçerli oturum dışındaki oturumları kapatır',
@@ -381,6 +410,7 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
 
   app.post('/staff/change-password', {
     preValidation: [app.authenticate],
+    config: { allowWithoutMfa: true },
     schema: {
       body: changePasswordSchema,
       tags: ['Auth'],
@@ -408,6 +438,7 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
 
   app.post('/staff/mfa/setup', {
     preValidation: [app.authenticate],
+    config: { allowWithoutMfa: true },
     schema: {
       tags: ['Auth'],
       summary: 'MFA kurulum sırrı oluşturur',
@@ -434,11 +465,12 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
    */
   app.post('/staff/mfa/enable', {
     preValidation: [app.authenticate],
+    config: { allowWithoutMfa: true },
     schema: {
       body: mfaEnableSchema,
       tags: ['Auth'],
-      summary: 'MFA korumasını etkinleştirir',
-      response: { 200: successResponseSchema, 409: errorResponseSchema, ...commonErrorResponses },
+      summary: 'MFA korumasını etkinleştirir ve kurtarma kodlarını döner',
+      response: { 200: recoveryCodesResponseSchema, 409: errorResponseSchema, ...commonErrorResponses },
     },
   }, async (request, reply) => {
     const { code, password } = request.body;
@@ -452,15 +484,118 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
     if (!pending || !verifyTotp(decrypt(pending), code)) {
       return reply.status(400).send({ success: false, error: t(request, 'auth.mfa_code_or_setup_invalid') });
     }
-    await app.prisma.staff.update({ where: { id }, data: { mfaSecretEnc: pending, mfaEnabled: true } });
+    // Kurtarma kodları YALNIZCA bu yanıtta görünür; DB'de özetleri durur.
+    const recoveryCodes = generateRecoveryCodes();
+    await app.prisma.staff.update({
+      where: { id },
+      data: { mfaSecretEnc: pending, mfaEnabled: true, mfaRecoveryCodes: recoveryCodes.map(hashRecoveryCode) },
+    });
     await app.redis.del(mfaSetupKey(id));
+    // Eldeki access token `mfa: false` taşır; geçersizleştirilince istemci yeniler ve
+    // MFA'yı karşılayan bir token alır (zorunlu rolde kilit böyle açılır).
+    await invalidateAccessTokens(app.redis, id);
     const others = (await sessionKeys(app.redis, id)).filter((key) => !key.endsWith(`:${sid}`));
     if (others.length > 0) await app.redis.del(...others);
     await createAuditLog({
       entityType: 'auth', entityId: id, action: 'mfa_enabled', changes: { sessionsRevoked: others.length },
       performedBy: request.staffUser!.email, ipAddress: (request.headers['x-real-ip'] as string) || request.ip,
     });
-    reply.send({ success: true });
+    reply.send({ success: true, data: { recoveryCodes } });
+  });
+
+  app.get('/staff/mfa/status', {
+    preValidation: [app.authenticate],
+    config: { allowWithoutMfa: true },
+    schema: {
+      tags: ['Auth'],
+      summary: 'MFA durumu ve kalan kurtarma kodu sayısı',
+      response: { 200: mfaStatusResponseSchema, ...commonErrorResponses },
+    },
+  }, async (request, reply) => {
+    const staff = await app.prisma.staff.findUnique({
+      where: { id: request.staffUser!.id },
+      select: { mfaEnabled: true, mfaRecoveryCodes: true, role: true },
+    });
+    if (!staff) return reply.status(404).send({ success: false, error: t(request, 'auth.staff_not_found') });
+    reply.send({
+      success: true,
+      data: {
+        enabled: staff.mfaEnabled,
+        recoveryCodesRemaining: staff.mfaRecoveryCodes.length,
+        required: await isMfaRequiredForRole(app.prisma, staff.role),
+      },
+    });
+  });
+
+  // Kurtarma kodlarını yeniler — eskilerin TAMAMI geçersiz olur. Parola + TOTP ister:
+  // kodlar ikinci faktörün yerine geçer, bu yüzden üretimi de iki faktörle korunur.
+  app.post('/staff/mfa/recovery-codes', {
+    preValidation: [app.authenticate],
+    config: { rateLimit: { max: 5, timeWindow: '10 minutes' } },
+    schema: {
+      body: disableMfaSchema,
+      tags: ['Auth'],
+      summary: 'MFA kurtarma kodlarını yeniden üretir',
+      response: { 200: recoveryCodesResponseSchema, ...commonErrorResponses },
+    },
+  }, async (request, reply) => {
+    const body = request.body;
+    const staff = await app.prisma.staff.findUnique({ where: { id: request.staffUser!.id } });
+    if (!staff?.mfaEnabled || !staff.mfaSecretEnc || !(await bcrypt.compare(body.password, staff.passwordHash)) || !verifyTotp(decrypt(staff.mfaSecretEnc), body.code)) {
+      return reply.status(400).send({ success: false, error: t(request, 'auth.password_or_mfa_invalid') });
+    }
+    const recoveryCodes = generateRecoveryCodes();
+    await app.prisma.staff.update({ where: { id: staff.id }, data: { mfaRecoveryCodes: recoveryCodes.map(hashRecoveryCode) } });
+    await createAuditLog({
+      entityType: 'auth', entityId: staff.id, action: 'mfa_recovery_codes_regenerated',
+      performedBy: staff.email, ipAddress: (request.headers['x-real-ip'] as string) || request.ip,
+    });
+    reply.send({ success: true, data: { recoveryCodes } });
+  });
+
+  /**
+   * Step-up: hassas işlem (kasa görüntüleme) öncesi yeniden doğrulama.
+   *
+   * MFA'lı hesap TOTP ile, MFA'sız hesap parolayla doğrulanır. MFA'lı hesapta parola
+   * KABUL EDİLMEZ: parola, token'ı çalan birinin de (keylogger, phishing) elinde
+   * olabilecek faktördür. Yalnızca IdP ile giren ve yerel MFA'sı olmayan hesabın
+   * kullanılabilir parolası yoktur; o hesap yeniden giriş yaparak kanıt üretir.
+   */
+  app.post('/staff/step-up', {
+    preValidation: [app.authenticate],
+    config: { rateLimit: { max: 10, timeWindow: '5 minutes' } },
+    schema: {
+      body: stepUpSchema,
+      tags: ['Auth'],
+      summary: 'Hassas işlemler için kimliği yeniden doğrular',
+      response: { 200: stepUpResponseSchema, ...commonErrorResponses },
+    },
+  }, async (request, reply) => {
+    const { id, sid, email } = request.staffUser!;
+    const ip = (request.headers['x-real-ip'] as string) || request.ip;
+    if (await isStepUpLocked(app.redis, id)) {
+      return reply.status(429).send({ success: false, error: t(request, 'auth.account_locked') });
+    }
+    const staff = await app.prisma.staff.findUnique({ where: { id } });
+    let valid = false;
+    if (staff?.isActive) {
+      if (staff.mfaEnabled && staff.mfaSecretEnc) {
+        valid = Boolean(request.body.code) && await verifyAndConsumeTotp(app.redis, id, staff.mfaSecretEnc, request.body.code!);
+      } else {
+        valid = Boolean(request.body.password) && await bcrypt.compare(request.body.password!, staff.passwordHash);
+      }
+    }
+    if (!valid) {
+      const failures = await recordStepUpFailure(app.redis, id);
+      await createAuditLog({
+        entityType: 'auth', entityId: id, action: 'step_up_failed',
+        changes: { attempt: failures }, performedBy: email, ipAddress: ip,
+      });
+      return reply.status(400).send({ success: false, error: t(request, 'auth.step_up_invalid') });
+    }
+    await clearStepUpFailures(app.redis, id);
+    await grantStepUp(app.redis, id, sid);
+    reply.send({ success: true, data: { expiresInSeconds: STEP_UP_TTL_SECONDS } });
   });
 
   app.post('/staff/mfa/disable', {
@@ -477,7 +612,13 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
     if (!staff?.mfaSecretEnc || !(await bcrypt.compare(body.password, staff.passwordHash)) || !verifyTotp(decrypt(staff.mfaSecretEnc), body.code)) {
       return reply.status(400).send({ success: false, error: t(request, 'auth.password_or_mfa_invalid') });
     }
-    await app.prisma.staff.update({ where: { id: staff.id }, data: { mfaSecretEnc: null, mfaEnabled: false } });
+    // Rol için MFA zorunluysa kapatılamaz — kapatılsaydı hesap anında kuruluma kilitlenirdi.
+    if (await isMfaRequiredForRole(app.prisma, staff.role)) {
+      return reply.status(403).send({ success: false, error: t(request, 'auth.mfa_required_for_role') });
+    }
+    await app.prisma.staff.update({ where: { id: staff.id }, data: { mfaSecretEnc: null, mfaEnabled: false, mfaRecoveryCodes: [] } });
+    // Mevcut access token'lar `mfa: true` taşır; durum değişti, yenilensin.
+    await invalidateAccessTokens(app.redis, staff.id);
     await createAuditLog({ entityType: 'auth', entityId: staff.id, action: 'mfa_disabled', performedBy: staff.email, ipAddress: request.ip });
     reply.send({ success: true });
   });
