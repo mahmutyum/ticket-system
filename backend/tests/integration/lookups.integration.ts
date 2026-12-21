@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
+import { requiredCustomFields } from './custom-fields.helper.js';
 
 /**
  * Sözlükler (v1.3) kabul kriterleri — gerçek PostgreSQL + Redis:
@@ -34,6 +35,7 @@ beforeAll(async () => {
   for (const subject of ['Sözlük test talebi 1', 'Sözlük test talebi 2']) {
     const res = await app.inject({ method: 'POST', url: '/tickets', payload: {
       companyId: company.id, locationId: location.id, categoryId: category.id,
+      customFields: await requiredCustomFields(prisma, company.id),
       subject, description: 'Sözlük kabul testi için oluşturulan talep gövdesi',
       priority: 'medium', email: EMAIL_, fullName: 'Test', locale: 'tr',
     } });

@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
+import { requiredCustomFields } from './custom-fields.helper.js';
 
 /** CSAT — çözümde anket işaretlenir, public puan bir kez kaydedilir, rapora yansır. */
 
@@ -25,6 +26,7 @@ beforeAll(async () => {
     method: 'POST', url: '/tickets',
     payload: {
       companyId: category.companyId, locationId: category.company!.locations[0].id, categoryId: category.id,
+      customFields: await requiredCustomFields(prisma, category.companyId!),
       email: `csat-${Date.now()}@${domain}`, fullName: 'CSAT Test', phone: '05551112233',
       subject: 'Memnuniyet testi', description: 'Çözümden sonra puan verilecek',
     },

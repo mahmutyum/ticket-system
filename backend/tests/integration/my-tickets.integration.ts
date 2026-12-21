@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import { Queue } from 'bullmq';
+import { requiredCustomFields } from './custom-fields.helper.js';
 
 /**
  * "Taleplerim" (v1.3) — gerçek PostgreSQL + Redis:
@@ -50,6 +51,7 @@ afterAll(async () => {
 async function createTicket(subject: string): Promise<void> {
   const res = await app.inject({ method: 'POST', url: '/tickets', payload: {
     companyId, locationId, categoryId, subject,
+    customFields: await requiredCustomFields(prisma, companyId),
     description: 'Entegrasyon testi için oluşturulan talep gövdesi',
     priority: 'medium', email: EMAIL_, fullName: 'Test', locale: 'tr',
   } });

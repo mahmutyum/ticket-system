@@ -12,7 +12,7 @@ import { getStaffCompanyScope, resolveCompanyFilter, isCompanyInScope } from '..
 import { planStatusTransition } from '../../utils/ticket-lifecycle.js';
 import { emitTicketChanges } from '../../services/webhooks/emit.js';
 import { maybeSendSurvey } from '../../services/satisfaction.js';
-import { createRequesterTicket, isEmailDomainAllowed, trackingUrlFor } from '../../services/ticket-intake.js';
+import { createRequesterTicket, isEmailDomainAllowed, trackingUrlFor, validateRequesterTicketRefs } from '../../services/ticket-intake.js';
 import { calendarFor, createSlaContextCache, loadCompanySlaContext } from '../../services/sla-context.js';
 import { commonErrorResponses } from '../../utils/api-schema.js';
 import { t } from '../../i18n/index.js';
@@ -240,10 +240,10 @@ export const ticketRoutes: FastifyPluginAsyncZod = async (app) => {
     // Validate company access
     const company = await app.prisma.company.findUnique({
       where: { id: body.companyId },
-      select: { allowedDomains: true, portalDomains: true, notificationEmail: true },
+      select: { allowedDomains: true, portalDomains: true, notificationEmail: true, isActive: true },
     });
 
-    if (!company) {
+    if (!company?.isActive) {
       return reply.status(404).send({ success: false, error: t(request, 'tickets.company_not_found') });
     }
 
@@ -282,8 +282,19 @@ export const ticketRoutes: FastifyPluginAsyncZod = async (app) => {
       });
     }
 
+    // Lokasyon / kategori / özel alanlar bu şirkete ait ve etkin olmalı; özel alan
+    // değerleri (zorunluluk, tür, select seçenekleri) sunucuda doğrulanır.
+    const refs = await validateRequesterTicketRefs(app.prisma, body);
+    if (!refs.ok) {
+      const status = refs.error.key === 'tickets.company_not_found' ? 404 : 400;
+      return reply.status(status).send({
+        success: false,
+        error: t(request, refs.error.key, 'params' in refs.error ? refs.error.params : undefined),
+      });
+    }
+
     // Kullanıcı kaydı, SLA, bildirimler ve SSE — e-posta kanalıyla ortak.
-    const ticket = await createRequesterTicket(app.prisma, { ...body, source: 'portal' }, {
+    const ticket = await createRequesterTicket(app.prisma, { ...body, customFields: refs.customFields, source: 'portal' }, {
       queueEmail, queueSms, broadcastStaff: broadcastToStaff,
     });
 

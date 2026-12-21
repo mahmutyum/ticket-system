@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { Prisma, type PrismaClient } from '../../src/generated/prisma/client.js';
+import { requiredCustomFields } from './custom-fields.helper.js';
 
 /**
  * SLA duraklatma, şirket SLA ayarları ve otomatik kapatmanın gerçek PostgreSQL
@@ -44,6 +45,7 @@ beforeAll(async () => {
     method: 'POST', url: '/tickets',
     payload: {
       companyId, locationId: category.company!.locations[0].id, categoryId: category.id,
+      customFields: await requiredCustomFields(prisma, companyId),
       email, fullName: 'SLA Test', phone: '05551112233',
       subject: 'SLA entegrasyon testi', description: 'Duraklatma ve otomatik kapatma akışı',
     },

@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import type { MailSource } from '../../src/services/mail/sources.js';
+import { requiredCustomFields } from './custom-fields.helper.js';
 
 /**
  * E-postayla yanıt — gerçek PostgreSQL üzerinde: posta kutusu kaydı, yanıtın
@@ -52,6 +53,7 @@ beforeAll(async () => {
     method: 'POST', url: '/tickets',
     payload: {
       companyId, locationId: category.company!.locations[0].id, categoryId: category.id,
+      customFields: await requiredCustomFields(prisma, companyId),
       email: `mail-it-${Date.now()}@${domain}`, fullName: 'Mail Test', phone: '05551112233',
       subject: 'E-posta entegrasyon testi', description: 'Yanıtın e-postayla gelmesi',
     },

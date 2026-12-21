@@ -1,6 +1,11 @@
 export const ticketsMessages = {
   tr: {
     'tickets.company_not_found': 'Şirket bulunamadı',
+    'tickets.invalid_location': 'Seçilen lokasyon bu şirkete ait değil ya da kullanımda değil.',
+    'tickets.invalid_category': 'Seçilen kategori bu şirkete ait değil ya da kullanımda değil.',
+    'tickets.invalid_custom_field': 'Geçersiz özel alan.',
+    'tickets.custom_field_required': '"{field}" alanı zorunludur.',
+    'tickets.custom_field_invalid_value': '"{field}" alanının değeri geçersiz.',
     'tickets.portal_company_mismatch': 'Bu portal üzerinden yalnızca ilgili şirket için talep oluşturabilirsiniz.',
     'tickets.email_domain_not_allowed': 'Bu email adresi ile destek talebi oluşturamazsınız.',
     'tickets.ticket_not_found': 'Ticket bulunamadı',
@@ -31,6 +36,11 @@ export const ticketsMessages = {
   } as Record<string, string>,
   en: {
     'tickets.company_not_found': 'Company not found',
+    'tickets.invalid_location': 'The selected location does not belong to this company or is not in use.',
+    'tickets.invalid_category': 'The selected category does not belong to this company or is not in use.',
+    'tickets.invalid_custom_field': 'Invalid custom field.',
+    'tickets.custom_field_required': 'The "{field}" field is required.',
+    'tickets.custom_field_invalid_value': 'The value of the "{field}" field is invalid.',
     'tickets.portal_company_mismatch': 'Through this portal you can only create requests for the associated company.',
     'tickets.email_domain_not_allowed': 'You cannot create a support request with this email address.',
     'tickets.ticket_not_found': 'Ticket not found',

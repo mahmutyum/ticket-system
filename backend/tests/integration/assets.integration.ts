@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
+import { requiredCustomFields } from './custom-fields.helper.js';
 
 /** Varlıklar — gerçek PostgreSQL: CSV içe aktarma (ekle/güncelle/hata), ticket bağlantısı. */
 
@@ -49,7 +50,7 @@ describe('varlıklar — gerçek veritabanı', () => {
     const domain = ((category.company!.allowedDomains as string[])[0]) ?? 'example.com';
     const created = await app.inject({
       method: 'POST', url: '/tickets',
-      payload: { companyId, locationId: category.company!.locations[0].id, categoryId: category.id, email: `asset-${Date.now()}@${domain}`, fullName: 'Varlık Test', phone: '05551112233', subject: 'Laptop açılmıyor', description: 'Güç tuşuna basınca tepki yok' },
+      payload: { companyId, locationId: category.company!.locations[0].id, categoryId: category.id, customFields: await requiredCustomFields(prisma, companyId), email: `asset-${Date.now()}@${domain}`, fullName: 'Varlık Test', phone: '05551112233', subject: 'Laptop açılmıyor', description: 'Güç tuşuna basınca tepki yok' },
     });
     const ticket = await prisma.ticket.findUniqueOrThrow({ where: { accessToken: created.json().data.accessToken } });
     const own = await prisma.asset.findUniqueOrThrow({ where: { companyId_tag: { companyId, tag: `${prefix}-1` } } });

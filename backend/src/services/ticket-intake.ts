@@ -54,18 +54,97 @@ export function isEmailDomainAllowed(allowedDomains: unknown, email: string): bo
   return domains.some(d => d.toLowerCase() === emailDomain);
 }
 
+export type IntakeRefError =
+  | { key: 'tickets.company_not_found' }
+  | { key: 'tickets.invalid_location' }
+  | { key: 'tickets.invalid_category' }
+  | { key: 'tickets.invalid_custom_field' }
+  | { key: 'tickets.custom_field_required'; params: { field: string } }
+  | { key: 'tickets.custom_field_invalid_value'; params: { field: string } };
+
+const CUSTOM_VALUE_PATTERNS: Partial<Record<string, RegExp>> = {
+  number: /^-?\d{1,15}([.,]\d{1,6})?$/,
+  phone: /^\+?[\d\s().-]{6,25}$/,
+  email: /^[^\s@]+@[^\s@]+\.[^\s@]+$/,
+};
+
+/**
+ * Portal girdisindeki referansların şirkete ait ve etkin olduğunu doğrular.
+ *
+ * Eskiden yalnızca şirketin varlığına bakılıyordu: lokasyon, kategori ve özel alan
+ * kimlikleri olduğu gibi yazılıyordu. Kimliksiz bir istemci başka bir şirketin
+ * lokasyonu/kategorisiyle talep açabiliyor (o kategorinin autoAssignTo'su ve SLA'sı
+ * devreye giriyor, talep diğer şirketin raporlarına karışıyordu), pasif şirkete
+ * talep açabiliyor, başka şirketin özel alanına değer yazabiliyor ve zorunlu alan /
+ * select seçenekleri yalnızca istemcide denetlendiği için atlanabiliyordu.
+ *
+ * Başarılıysa özel alanların normalize edilmiş (boşlar atılmış) listesini döner.
+ */
+export async function validateRequesterTicketRefs(
+  prisma: PrismaClient,
+  input: Pick<NewRequesterTicket, 'companyId' | 'locationId' | 'categoryId' | 'customFields'>,
+): Promise<{ ok: true; customFields: Array<{ fieldId: string; value: string }> } | { ok: false; error: IntakeRefError }> {
+  const [company, location, category, fields] = await Promise.all([
+    prisma.company.findUnique({ where: { id: input.companyId }, select: { isActive: true } }),
+    prisma.location.findUnique({ where: { id: input.locationId }, select: { companyId: true, isActive: true } }),
+    prisma.category.findUnique({ where: { id: input.categoryId }, select: { companyId: true, isActive: true } }),
+    prisma.customField.findMany({
+      where: { isActive: true, OR: [{ companyId: input.companyId }, { companyId: null }] },
+      select: { id: true, fieldLabel: true, fieldType: true, options: true, required: true },
+    }),
+  ]);
+  if (!company?.isActive) return { ok: false, error: { key: 'tickets.company_not_found' } };
+  if (!location || !location.isActive || location.companyId !== input.companyId) {
+    return { ok: false, error: { key: 'tickets.invalid_location' } };
+  }
+  if (!category || !category.isActive || (category.companyId !== null && category.companyId !== input.companyId)) {
+    return { ok: false, error: { key: 'tickets.invalid_category' } };
+  }
+
+  const byId = new Map(fields.map((f) => [f.id, f]));
+  const values = new Map<string, string>();
+  for (const cf of input.customFields ?? []) {
+    if (!byId.has(cf.fieldId) || values.has(cf.fieldId)) return { ok: false, error: { key: 'tickets.invalid_custom_field' } };
+    values.set(cf.fieldId, cf.value.trim());
+  }
+  const normalized: Array<{ fieldId: string; value: string }> = [];
+  for (const field of fields) {
+    const value = values.get(field.id) ?? '';
+    if (!value) {
+      if (field.required) return { ok: false, error: { key: 'tickets.custom_field_required', params: { field: field.fieldLabel } } };
+      continue;
+    }
+    let valid = true;
+    if (field.fieldType === 'select') {
+      const options = Array.isArray(field.options) ? (field.options as unknown[]).map(String) : [];
+      valid = options.includes(value);
+    } else if (field.fieldType === 'url') {
+      try { valid = /^https?:$/.test(new URL(value).protocol); } catch { valid = false; }
+    } else {
+      const pattern = CUSTOM_VALUE_PATTERNS[field.fieldType];
+      if (pattern) valid = pattern.test(value);
+    }
+    if (!valid) return { ok: false, error: { key: 'tickets.custom_field_invalid_value', params: { field: field.fieldLabel } } };
+    normalized.push({ fieldId: field.id, value });
+  }
+  return { ok: true, customFields: normalized };
+}
+
 export async function createRequesterTicket(prisma: PrismaClient, input: NewRequesterTicket, deps: IntakeDeps) {
-  // Find or create user
+  // Kullanıcı kaydı. Mevcut kaydın profili kimliksiz girdiyle EZİLMEZ: portal ve
+  // gelen e-posta, e-posta sahipliğini kanıtlamaz. Eskiden herkes başkasının
+  // adresiyle talep açıp o kişinin adını/telefonunu/şirketini değiştirebiliyordu —
+  // personel ekranı bu telefonu o kişinin TÜM taleplerinde gösteriyor (vishing).
+  // Yalnızca boş alanlar doldurulur; bu talebe özgü iletişim talebin kendisinde kalır.
   const existing = await prisma.user.findUnique({ where: { email: input.email } });
   const user = existing
     ? await prisma.user.update({
         where: { email: input.email },
         data: {
-          fullName: input.fullName,
-          phone: input.phone || existing.phone,
-          companyId: input.companyId,
-          locationId: input.locationId,
-          department: input.department || existing.department,
+          phone: existing.phone ?? (input.phone || null),
+          companyId: existing.companyId ?? input.companyId,
+          locationId: existing.locationId ?? input.locationId,
+          department: existing.department ?? (input.department || null),
         },
       })
     : await prisma.user.create({

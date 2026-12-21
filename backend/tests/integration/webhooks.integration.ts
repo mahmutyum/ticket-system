@@ -4,6 +4,7 @@ import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { createHmac } from 'node:crypto';
+import { requiredCustomFields } from './custom-fields.helper.js';
 
 /**
  * Webhook uçtan uca: gerçek PostgreSQL, yerel HTTP alıcı. Alıcı 127.0.0.1'de olduğu
@@ -81,6 +82,7 @@ describe('webhook — gerçek veritabanı', () => {
       method: 'POST', url: '/tickets',
       payload: {
         companyId: category.companyId, locationId: category.company!.locations[0].id, categoryId: category.id,
+        customFields: await requiredCustomFields(prisma, category.companyId!),
         email: `hook-${Date.now()}@${domain}`, fullName: 'Webhook Test', phone: '05551112233',
         subject: 'Webhook olay testi', description: 'Oluşturma olayı dış sisteme gitmeli',
       },

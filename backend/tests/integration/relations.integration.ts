@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
+import { requiredCustomFields } from './custom-fields.helper.js';
 
 /** Birleştirme, üst/alt ticket ve izleyiciler — gerçek PostgreSQL üzerinde. */
 
@@ -32,7 +33,10 @@ beforeAll(async () => {
     include: { company: { include: { locations: true } } },
   });
   const domain = ((category.company!.allowedDomains as string[])[0]) ?? 'example.com';
-  const base = { companyId: category.companyId!, locationId: category.company!.locations[0].id, categoryId: category.id };
+  const base = {
+    companyId: category.companyId!, locationId: category.company!.locations[0].id, categoryId: category.id,
+    customFields: await requiredCustomFields(prisma, category.companyId!),
+  };
   const stamp = Date.now();
   await openTicket('src', `rel-a-${stamp}@${domain}`, base);
   await openTicket('dst', `rel-b-${stamp}@${domain}`, base);
