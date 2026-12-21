@@ -7,6 +7,12 @@ on:
   workflow_dispatch:
   workflow_call:
 
+# En az yetki: CI yalnızca depoyu okur. Bağımlılık kurulumu (npm ci yaşam döngüsü
+# betikleri, playwright) üçüncü taraf kod çalıştırır; yazma yetkili token'a
+# erişememeli. Aksiyonlar commit SHA'sına sabitlidir (etiketler taşınabilir).
+permissions:
+  contents: read
+
 # Aynı dal için eski koşuları iptal et — art arda push'ta kuyruk birikmesin.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -17,8 +23,9 @@ jobs:
     name: Public repo — secret ve veri dosyası kontrolü
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          persist-credentials: false
           fetch-depth: 0
       - name: Takip edilen dosyaları ve secret kalıplarını denetle
         run: ./scripts/check-public-repo.sh
@@ -30,9 +37,10 @@ jobs:
       run:
         working-directory: backend
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
           cache: npm
@@ -77,9 +85,10 @@ jobs:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
           cache: npm
@@ -157,9 +166,10 @@ jobs:
       REDIS_URL: redis://localhost:6379
 
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
           cache: npm
@@ -204,7 +214,9 @@ jobs:
     name: Docker imajları derleniyor mu
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - name: Backend imajı
         run: docker build -f backend/Dockerfile backend
       - name: Frontend imajı

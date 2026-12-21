@@ -1,0 +1,9 @@
+# Aksiyonlar commit SHA'sına sabitlidir (etiketler taşınabilir; taşınan bir etiket
+# yazma yetkili iş akışında keyfi kod çalıştırırdı). Dependabot sabitlenmiş
+# SHA'ları yeni sürümlere günceller — yorumdaki sürüm etiketini de yeniler.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
