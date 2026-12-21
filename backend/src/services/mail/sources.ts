@@ -1,3 +1,4 @@
+import { config as appConfig } from '../../config/index.js';
 import { ImapFlow } from 'imapflow';
 import { MAX_RAW_MAIL_BYTES } from './parse.js';
 
@@ -68,6 +69,9 @@ export class ImapSource implements MailSource {
       host: this.config.host,
       port: this.config.port,
       secure: this.config.secure,
+      // secure kapalıyken STARTTLS zorunlu (sunucu sunmazsa bağlantı başarısız olur,
+      // parola açık metin gönderilmez). Bkz. ALLOW_PLAINTEXT_MAIL_TRANSPORT.
+      ...(this.config.secure ? {} : { doSTARTTLS: !appConfig.ALLOW_PLAINTEXT_MAIL_TRANSPORT }),
       auth: { user: this.config.username, pass: this.config.password },
       logger: false,
       socketTimeout: 60_000,

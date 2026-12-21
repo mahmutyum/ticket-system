@@ -22,6 +22,7 @@ function getGlobalTransporter(): Transporter {
       host: config.SMTP_HOST,
       port: config.SMTP_PORT,
       secure: config.SMTP_SECURE,
+      requireTLS: requireStartTls(config.SMTP_SECURE),
       auth: {
         user: config.SMTP_USER,
         pass: config.SMTP_PASS,
@@ -29,6 +30,15 @@ function getGlobalTransporter(): Transporter {
     });
   }
   return globalTransporter;
+}
+
+/**
+ * Doğrudan TLS (secure) kapalıyken STARTTLS zorunlu mu. nodemailer varsayılanı
+ * "fırsatçı" STARTTLS'tir: sunucu sunmazsa (ya da aktif bir saldırgan yanıttan
+ * silerse) AUTH açık metin gider. Yalnızca ALLOW_PLAINTEXT_MAIL_TRANSPORT ile gevşer.
+ */
+export function requireStartTls(secure: boolean): boolean {
+  return !secure && !config.ALLOW_PLAINTEXT_MAIL_TRANSPORT;
 }
 
 export interface SmtpConfig {
@@ -80,6 +90,7 @@ function getCompanyTransporter(companyId: string, smtp: SmtpConfig): { transport
     host: smtp.host,
     port: smtp.port,
     secure: smtp.secure,
+    requireTLS: requireStartTls(smtp.secure),
     auth: {
       user: smtp.user,
       pass: resolveSmtpPass(smtp.pass, companyId),
@@ -250,6 +261,7 @@ export async function testSmtpConnection(smtp: SmtpConfig): Promise<{ success: b
       host: smtp.host,
       port: smtp.port,
       secure: smtp.secure,
+      requireTLS: requireStartTls(smtp.secure),
       auth: { user: smtp.user, pass: smtp.pass },
     });
     await transporter.verify();

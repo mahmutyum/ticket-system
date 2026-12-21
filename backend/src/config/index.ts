@@ -73,6 +73,10 @@ const envSchema = z.object({
   // SMTP/IMAP/LDAP/OIDC hedeflerinde kurum içi ağ adreslerine izin ver (şirket içi
   // Exchange, AD, Keycloak). Loopback ve bulut metadata her durumda engelli kalır.
   ALLOW_PRIVATE_INTEGRATION_HOSTS: z.string().default('false').transform((v) => v === 'true'),
+  // false (varsayılan): SMTP/IMAP 'secure' kapalıyken STARTTLS ZORUNLU. Aksi halde
+  // sunucu (ya da araya giren biri) STARTTLS sunmazsa parola açık metin gider.
+  // Yalnızca TLS desteklemeyen iç ağ relay'i için true yapılır.
+  ALLOW_PLAINTEXT_MAIL_TRANSPORT: z.string().default('false').transform((v) => v === 'true'),
   // Gelen e-postada gönderen doğrulaması: Authentication-Results açıkça
   // başarısızsa (DMARC fail, SPF fail + DKIM yok) ileti her durumda işlenmez.
   // true ise doğrulama bilgisi OLMAYAN ileti de reddedilir — M365/Gmail bu
