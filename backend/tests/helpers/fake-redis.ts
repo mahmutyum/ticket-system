@@ -37,6 +37,12 @@ export class FakeRedis {
     return n;
   };
 
+  /** SCAN: tek turda tüm eşleşmeleri döner (yalnızca `*` joker karakteri). */
+  scan = async (_cursor: string, _match: 'MATCH', pattern: string) => {
+    const re = new RegExp('^' + pattern.split('*').map((p) => p.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*') + '$');
+    return ['0', [...this.store.keys()].filter((k) => re.test(k))] as [string, string[]];
+  };
+
   /** MULTI: komutları sıraya alır, exec() ile sırayla çalıştırır. */
   multi = () => {
     const ops: Array<() => Promise<unknown>> = [];

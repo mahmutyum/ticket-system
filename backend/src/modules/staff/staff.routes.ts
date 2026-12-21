@@ -200,7 +200,10 @@ export const staffRoutes: FastifyPluginAsyncZod = async (app) => {
       updateData.passwordHash = await bcrypt.hash(password, 12);
 
       // Şifre değişti → TÜM oturumlar kapanır (hangi cihazlar olduğu bilinmez).
+      // Access token'lar da düşürülür: ele geçirilmiş bir hesabı kurtarmak için
+      // yapılan sıfırlamadan sonra saldırganın elindeki token 15 dk daha çalışmasın.
       await deleteAllSessions(app, id);
+      await invalidateAccessTokens(app.redis, id);
     }
 
     const staff = await app.prisma.staff.update({

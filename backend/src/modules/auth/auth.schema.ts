@@ -33,6 +33,12 @@ export const mfaVerifySchema = z.object({
 
 export const mfaCodeSchema = z.object({ code: z.string().regex(/^\d{6}$/) });
 
+/** MFA etkinleştirme parola ister: çalınan bir access token kalıcı ele geçirmeye dönüşmesin. */
+export const mfaEnableSchema = z.object({
+  code: z.string().regex(/^\d{6}$/),
+  password: z.string().min(1),
+});
+
 export const disableMfaSchema = z.object({
   password: z.string().min(1),
   code: z.string().regex(/^\d{6}$/),

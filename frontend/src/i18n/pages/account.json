@@ -22,7 +22,9 @@
     "sessionsHeading": "Aktif oturumlar",
     "sessionsOpen": "{{count}} oturum açık",
     "revokeOthers": "Diğer cihazları kapat",
-    "sessionsRevoked": "{{count}} diğer oturum kapatıldı"
+    "sessionsRevoked": "{{count}} diğer oturum kapatıldı",
+    "mfaEnableFailed": "MFA etkinleştirilemedi",
+    "mfaEnableHint": "Etkinleştirince diğer cihazlardaki oturumlarınız kapatılır."
   },
   "en": {
     "eyebrow": "Personal security",
@@ -47,6 +49,8 @@
     "sessionsHeading": "Active sessions",
     "sessionsOpen": "{{count}} session(s) open",
     "revokeOthers": "Sign out other devices",
-    "sessionsRevoked": "{{count}} other session(s) closed"
+    "sessionsRevoked": "{{count}} other session(s) closed",
+    "mfaEnableFailed": "MFA could not be enabled",
+    "mfaEnableHint": "Enabling it signs you out on your other devices."
   }
 }

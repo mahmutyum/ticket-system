@@ -1,8 +1,8 @@
 import { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import bcrypt from 'bcrypt';
 import type Redis from 'ioredis';
-import { staffLoginSchema, emailLookupSchema, refreshTokenSchema, changePasswordSchema, mfaVerifySchema, mfaCodeSchema, disableMfaSchema, loginResponseSchema, refreshResponseSchema, sessionsResponseSchema, revokedSessionsResponseSchema, mfaSetupResponseSchema, lookupResponseSchema, updateLocaleSchema } from './auth.schema.js';
-import { commonErrorResponses, successResponseSchema } from '../../utils/api-schema.js';
+import { staffLoginSchema, emailLookupSchema, refreshTokenSchema, changePasswordSchema, mfaVerifySchema, mfaEnableSchema, disableMfaSchema, loginResponseSchema, refreshResponseSchema, sessionsResponseSchema, revokedSessionsResponseSchema, mfaSetupResponseSchema, lookupResponseSchema, updateLocaleSchema } from './auth.schema.js';
+import { commonErrorResponses, errorResponseSchema, successResponseSchema } from '../../utils/api-schema.js';
 import {
   generateTokens,
   verifyRefreshToken,
@@ -400,33 +400,55 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
     schema: {
       tags: ['Auth'],
       summary: 'MFA kurulum sırrı oluşturur',
-      response: { 200: mfaSetupResponseSchema, ...commonErrorResponses },
+      response: { 200: mfaSetupResponseSchema, 409: errorResponseSchema, ...commonErrorResponses },
     },
   }, async (request, reply) => {
     const staff = await app.prisma.staff.findUnique({ where: { id: request.staffUser!.id } });
     if (!staff) return reply.status(404).send({ success: false, error: t(request, 'auth.staff_not_found') });
+    // Etkin MFA yeni sırla EZİLEMEZ: önce (parola + kod ile) kapatılmalı.
+    if (staff.mfaEnabled) return reply.status(409).send({ success: false, error: t(request, 'auth.mfa_already_enabled') });
     const secret = generateTotpSecret();
     await app.redis.set(mfaSetupKey(staff.id), encrypt(secret), 'EX', 10 * 60);
     reply.send({ success: true, data: { secret, uri: totpUri(secret, staff.email, config.APP_NAME) } });
   });
 
+  /**
+   * MFA etkinleştirme.
+   *
+   * Eskiden yalnızca geçerli bir access token + kurulum kodu yetiyordu ve etkin MFA'nın
+   * üzerine yazılabiliyordu: XSS ya da açık bırakılmış bir oturumla access token'ı ele
+   * geçiren, KENDİ sırrını bağlayıp hesabı kalıcı olarak ele geçirebilir, gerçek sahibi
+   * dışarıda bırakabilirdi. Artık parola istenir, etkin MFA ezilmez ve etkinleştirme
+   * anında diğer tüm oturumlar kapatılır (MFA'sız açılmış oturumlar yaşamasın).
+   */
   app.post('/staff/mfa/enable', {
     preValidation: [app.authenticate],
     schema: {
-      body: mfaCodeSchema,
+      body: mfaEnableSchema,
       tags: ['Auth'],
       summary: 'MFA korumasını etkinleştirir',
-      response: { 200: successResponseSchema, ...commonErrorResponses },
+      response: { 200: successResponseSchema, 409: errorResponseSchema, ...commonErrorResponses },
     },
   }, async (request, reply) => {
-    const { code } = request.body;
-    const pending = await app.redis.get(mfaSetupKey(request.staffUser!.id));
+    const { code, password } = request.body;
+    const { id, sid } = request.staffUser!;
+    const staff = await app.prisma.staff.findUnique({ where: { id } });
+    if (!staff || !(await bcrypt.compare(password, staff.passwordHash))) {
+      return reply.status(400).send({ success: false, error: t(request, 'auth.password_or_mfa_invalid') });
+    }
+    if (staff.mfaEnabled) return reply.status(409).send({ success: false, error: t(request, 'auth.mfa_already_enabled') });
+    const pending = await app.redis.get(mfaSetupKey(id));
     if (!pending || !verifyTotp(decrypt(pending), code)) {
       return reply.status(400).send({ success: false, error: t(request, 'auth.mfa_code_or_setup_invalid') });
     }
-    await app.prisma.staff.update({ where: { id: request.staffUser!.id }, data: { mfaSecretEnc: pending, mfaEnabled: true } });
-    await app.redis.del(mfaSetupKey(request.staffUser!.id));
-    await createAuditLog({ entityType: 'auth', entityId: request.staffUser!.id, action: 'mfa_enabled', performedBy: request.staffUser!.email, ipAddress: request.ip });
+    await app.prisma.staff.update({ where: { id }, data: { mfaSecretEnc: pending, mfaEnabled: true } });
+    await app.redis.del(mfaSetupKey(id));
+    const others = (await sessionKeys(app.redis, id)).filter((key) => !key.endsWith(`:${sid}`));
+    if (others.length > 0) await app.redis.del(...others);
+    await createAuditLog({
+      entityType: 'auth', entityId: id, action: 'mfa_enabled', changes: { sessionsRevoked: others.length },
+      performedBy: request.staffUser!.email, ipAddress: (request.headers['x-real-ip'] as string) || request.ip,
+    });
     reply.send({ success: true });
   });
 

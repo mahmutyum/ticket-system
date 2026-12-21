@@ -16,6 +16,7 @@ export default function AccountPage() {
   const [busy, setBusy] = useState(false);
   const [mfaSetup, setMfaSetup] = useState<{ secret: string; uri: string } | null>(null);
   const [mfaCode, setMfaCode] = useState('');
+  const [mfaPassword, setMfaPassword] = useState('');
   const logout = useAuthStore((state) => state.logout);
   const navigate = useNavigate();
 
@@ -48,16 +49,30 @@ export default function AccountPage() {
     }
   };
 
+  const apiError = (error: unknown) => (error as { response?: { data?: { error?: string } } }).response?.data?.error;
+
   const startMfa = async () => {
-    const response = await api.post('/auth/staff/mfa/setup');
-    setMfaSetup(response.data.data);
+    try {
+      const response = await api.post('/auth/staff/mfa/setup');
+      setMfaSetup(response.data.data);
+    } catch (error: unknown) {
+      toast.error(apiError(error) || t('account.mfaEnableFailed'));
+    }
   };
 
+  // Parola istenir: yalnızca açık bir oturuma (access token) erişen biri kendi
+  // anahtarını bağlayıp hesabı ele geçiremesin. Etkinleştirme diğer oturumları kapatır.
   const enableMfa = async () => {
-    await api.post('/auth/staff/mfa/enable', { code: mfaCode });
-    toast.success(t('account.mfaEnabled'));
-    setMfaSetup(null);
-    setMfaCode('');
+    try {
+      await api.post('/auth/staff/mfa/enable', { code: mfaCode, password: mfaPassword });
+      toast.success(t('account.mfaEnabled'));
+      setMfaSetup(null);
+      setMfaCode('');
+      setMfaPassword('');
+      await loadSessions();
+    } catch (error: unknown) {
+      toast.error(apiError(error) || t('account.mfaEnableFailed'));
+    }
   };
 
   return (
@@ -89,7 +104,12 @@ export default function AccountPage() {
             <input inputMode="numeric" pattern="[0-9]{6}" maxLength={6} value={mfaCode}
               onChange={(event) => setMfaCode(event.target.value.replace(/\D/g, ''))} className="input-field mt-1 w-full" />
           </label>
-          <button onClick={enableMfa} disabled={mfaCode.length !== 6} className="btn-primary">{t('account.enable')}</button>
+          <label className="block text-sm">{t('account.currentPassword')}
+            <input type="password" autoComplete="current-password" value={mfaPassword}
+              onChange={(event) => setMfaPassword(event.target.value)} className="input-field mt-1 w-full" />
+          </label>
+          <p className="text-xs text-muted">{t('account.mfaEnableHint')}</p>
+          <button onClick={enableMfa} disabled={mfaCode.length !== 6 || !mfaPassword} className="btn-primary">{t('account.enable')}</button>
         </div>}
       </section>
       <section className="card p-6 xl:col-span-2">
