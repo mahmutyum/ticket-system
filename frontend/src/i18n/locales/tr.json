@@ -201,6 +201,7 @@
       "no_account": "Bu hesap için personel kaydı yok; yöneticinize başvurun",
       "inactive": "Hesabınız pasif",
       "identity_conflict": "Bu e-posta başka bir kurumsal kimliğe bağlı",
+      "link_not_allowed": "Bu hesabın kurumsal kimlikle bağlanması yönetici onayı gerektiriyor; yöneticinize başvurun",
       "session": "Oturum açılamadı"
     }
   }

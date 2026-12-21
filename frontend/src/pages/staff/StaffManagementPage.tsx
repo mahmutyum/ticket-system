@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, Edit2, UserX, UserCheck, Building2, KeyRound } from 'lucide-react';
+import { Plus, Edit2, UserX, UserCheck, Building2, KeyRound, Link2, Unlink } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '../../api/client';
 import { qk } from '../../api/query-keys';
@@ -99,6 +99,28 @@ export default function StaffManagementPage() {
       queryClient.invalidateQueries({ queryKey: qk.staff.all });
     } catch {
       toast.error(t('common.operationFailed'));
+    }
+  };
+
+  // SSO bağlama: admin/MFA'lı hesaplar ve e-postayı doğrulanmış bildirmeyen
+  // sağlayıcılar (LDAP vb.) otomatik bağlanmaz — tek seferlik onay gerekir.
+  const handleApproveSsoLink = async (staff: Staff) => {
+    try {
+      await api.post(`/staff/${staff.id}/sso-link-approval`);
+      toast.success(t('staffMgmt.toast.ssoLinkApproved', { name: staff.fullName }));
+    } catch (err) {
+      toast.error(getApiError(err, t('common.operationFailed')));
+    }
+  };
+
+  const handleUnlinkSso = async (staff: Staff) => {
+    if (!confirm(t('staffMgmt.ssoUnlinkConfirm', { name: staff.fullName }))) return;
+    try {
+      await api.delete(`/staff/${staff.id}/sso-link`);
+      toast.success(t('staffMgmt.toast.ssoUnlinked'));
+      queryClient.invalidateQueries({ queryKey: qk.staff.all });
+    } catch (err) {
+      toast.error(getApiError(err, t('common.operationFailed')));
     }
   };
 
@@ -289,6 +311,15 @@ export default function StaffManagementPage() {
                       <button onClick={() => handleEdit(staff)} className="icon-button min-h-8 min-w-8 border-0" title={t('common.edit')} aria-label={t('staffMgmt.aria.edit', { name: staff.fullName })}>
                         <Edit2 className="w-4 h-4 text-gray-500" />
                       </button>
+                      {staff.ssoLinked ? (
+                        <button onClick={() => handleUnlinkSso(staff)} className="icon-button min-h-8 min-w-8 border-0" title={t('staffMgmt.ssoUnlink')} aria-label={t('staffMgmt.aria.ssoUnlink', { name: staff.fullName })}>
+                          <Unlink className="w-4 h-4 text-amber-600" />
+                        </button>
+                      ) : staff.isActive && (
+                        <button onClick={() => handleApproveSsoLink(staff)} className="icon-button min-h-8 min-w-8 border-0" title={t('staffMgmt.ssoApproveLink')} aria-label={t('staffMgmt.aria.ssoApproveLink', { name: staff.fullName })}>
+                          <Link2 className="w-4 h-4 text-primary-600" />
+                        </button>
+                      )}
                       <button onClick={() => handleToggleActive(staff.id, staff.isActive)} className="icon-button min-h-8 min-w-8 border-0" title={staff.isActive ? t('staffMgmt.deactivate') : t('staffMgmt.activate')} aria-label={staff.isActive ? t('staffMgmt.aria.deactivate', { name: staff.fullName }) : t('staffMgmt.aria.activate', { name: staff.fullName })}>
                         {staff.isActive ? <UserX className="w-4 h-4 text-red-500" /> : <UserCheck className="w-4 h-4 text-green-500" />}
                       </button>

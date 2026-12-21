@@ -25,6 +25,7 @@ export const authMessages = {
     'auth.sso_no_account': 'Bu hesap için personel kaydı yok. Yöneticinize başvurun.',
     'auth.sso_inactive': 'Hesabınız pasif',
     'auth.sso_identity_conflict': 'Bu e-posta başka bir kurumsal kimliğe bağlı',
+    'auth.sso_link_not_allowed': 'Bu hesabın kurumsal kimlikle bağlanması yönetici onayı gerektiriyor',
   } as Record<string, string>,
   en: {
     'auth.account_locked': 'Too many failed attempts. The account has been temporarily locked, please try again shortly.',
@@ -52,5 +53,6 @@ export const authMessages = {
     'auth.sso_no_account': 'There is no staff account for this user. Contact your administrator.',
     'auth.sso_inactive': 'Your account is inactive',
     'auth.sso_identity_conflict': 'This email is linked to a different organization identity',
+    'auth.sso_link_not_allowed': 'Linking this account to the organization identity requires administrator approval',
   } as Record<string, string>,
 };

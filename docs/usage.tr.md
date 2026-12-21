@@ -324,7 +324,14 @@ aktif sağlayıcı için bir düğme görünür.
   çıkarılan kişi erişimini kaybeder. **Grup → şirket eşlemesi** tanımlıysa şirket
   atamaları her girişte yenilenir.
 - **JIT:** açıksa, bir rol grubu tutan ama sistemde kaydı olmayan kullanıcı için ilk
-  girişte personel kaydı açılır. Aynı e-postalı mevcut hesap ilk SSO girişinde bağlanır.
+  girişte personel kaydı açılır.
+- **Mevcut hesabı bağlama:** aynı e-postalı mevcut hesap ilk SSO girişinde **yalnızca**
+  sağlayıcı e-postayı doğrulanmış bildiriyorsa (OIDC `email` claim'inde `email_verified=true`
+  ya da imzalı SAML özniteliği) **ve** hesap `admin` değilse ve MFA'sı kapalıysa otomatik
+  bağlanır. Admin/MFA'lı hesaplar, LDAP girişleri (`mail` özniteliği çoğu dizinde kullanıcı
+  tarafından değiştirilebilir) ve başka bir kimliğe bağlı hesaplar tek seferlik onay ister:
+  Personel Yönetimi'nde **SSO bağlamaya izin ver** (24 saat geçerli); **SSO bağlantısını kaldır**
+  hesabı ayırır (oturumlarını kapatır), böylece başka bir sağlayıcıya bağlanabilir.
 - **Yerel parola girişini kapat:** personel yalnızca SSO ile girer; **admin hesapları acil
   durum için yerel girişi korur** (giriş ekranındaki "Yönetici girişi" bağlantısı). SSO
   girişlerinde ikinci faktör (MFA) kimlik sağlayıcıda uygulanır.

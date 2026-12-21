@@ -77,11 +77,16 @@ export async function oidcCallback(
   if (!claims) throw new Error('id_token yok');
   // Doğrulanmadığı açıkça bildirilen e-posta kimlik eşlemede kullanılmaz.
   if (claims.email_verified === false && cfg.emailClaim === 'email') throw new Error('email_not_verified');
+  const primary = firstString(claims[cfg.emailClaim]) || firstString(claims.email);
   return {
     subject: String(claims.sub),
-    email: firstString(claims[cfg.emailClaim]) || firstString(claims.email) || firstString(claims.preferred_username),
+    email: primary || firstString(claims.preferred_username),
     name: firstString(claims[cfg.nameClaim]),
     groups: asList(claims[cfg.groupsClaim]),
+    // Yalnızca IdP'nin açıkça doğruladığı `email` claim'i hesap bağlamada güvenilir.
+    // `preferred_username` ya da özel claim'ler (Entra UPN, Keycloak "email as
+    // username") kullanıcı tarafından değiştirilebilir olabilir.
+    emailVerified: claims.email_verified === true && Boolean(firstString(claims.email)) && primary === firstString(claims.email),
   };
 }
 
@@ -128,6 +133,8 @@ export function samlIdentity(profile: Profile, cfg: SamlConfig): SsoIdentity {
     email: firstString(attrs[cfg.emailAttribute]) || firstString(profile.email) || (profile.nameID.includes('@') ? profile.nameID : ''),
     name: firstString(attrs[cfg.nameAttribute]),
     groups: asList(attrs[cfg.groupsAttribute]),
+    // Öznitelikler IdP tarafından imzalı assertion'dan gelir.
+    emailVerified: true,
   };
 }
 
@@ -187,6 +194,9 @@ export async function ldapAuthenticate(
       email: firstString(entry[cfg.emailAttribute]),
       name: firstString(entry[cfg.nameAttribute]),
       groups: asList(entry[cfg.groupsAttribute]),
+      // Dizinlerde `mail` çoğu zaman kullanıcının kendisi tarafından yazılabilir
+      // (OpenLDAP `by self write`) — sahiplik kanıtı sayılmaz.
+      emailVerified: false,
     };
   } finally {
     await client.unbind().catch(() => undefined);

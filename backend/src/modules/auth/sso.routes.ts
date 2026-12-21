@@ -25,6 +25,7 @@ import {
   type OidcChecks,
 } from '../../services/sso/protocols.js';
 import { resolveSsoStaff, type SsoIdentity } from '../../services/sso/resolve.js';
+import { consumeSsoLinkApproval } from '../../services/sso/link-approval.js';
 import { getAuthSettings } from '../../services/system-settings.js';
 import { commonErrorResponses, errorResponseSchema, successResponseSchema } from '../../utils/api-schema.js';
 import { decrypt, encrypt } from '../../utils/crypto.js';
@@ -105,7 +106,9 @@ export const ssoRoutes: FastifyPluginAsyncZod = async (app) => {
 
   /** Kimliği hesaba çözer, oturumu açar ve denetim kaydı yazar. */
   async function completeLogin(request: FastifyRequest, reply: FastifyReply, provider: IdentityProvider, identity: SsoIdentity, allowedDomains: string[]) {
-    const result = await resolveSsoStaff(app.prisma, provider, identity, allowedDomains);
+    const result = await resolveSsoStaff(app.prisma, provider, identity, allowedDomains, {
+      consumeLinkApproval: (staffId) => consumeSsoLinkApproval(app.redis, staffId),
+    });
     if ('error' in result) {
       await createAuditLog({
         entityType: 'auth', entityId: identity.email || identity.subject, action: 'sso_login_failed',

@@ -25,13 +25,17 @@
       "deactivated": "Personel deaktif edildi",
       "activated": "Personel aktif edildi",
       "companiesUpdated": "Şirket atamaları güncellendi",
-      "updateFailed": "Güncelleme başarısız"
+      "updateFailed": "Güncelleme başarısız",
+      "ssoLinkApproved": "{{name}} 24 saat içinde SSO ile ilk girişinde hesabına bağlanacak",
+      "ssoUnlinked": "SSO bağlantısı kaldırıldı"
     },
     "aria": {
       "companyAssignment": "{{name}} şirket ataması",
       "edit": "{{name}} düzenle",
       "deactivate": "{{name}} deaktif et",
-      "activate": "{{name}} aktif et"
+      "activate": "{{name}} aktif et",
+      "ssoApproveLink": "{{name}} için SSO bağlamaya izin ver",
+      "ssoUnlink": "{{name}} SSO bağlantısını kaldır"
     },
     "sso": {
       "button": "SSO / Dizin",
@@ -82,7 +86,10 @@
       "jitHint": "Yalnızca bir rol eşlemesi tutan kullanıcılar için.",
       "saved": "Sağlayıcı kaydedildi",
       "saveFailed": "İşlem başarısız"
-    }
+    },
+    "ssoApproveLink": "SSO bağlamaya izin ver (24 saat, tek seferlik)",
+    "ssoUnlink": "SSO bağlantısını kaldır",
+    "ssoUnlinkConfirm": "{{name}} hesabının kurumsal kimlik bağlantısı kaldırılsın mı? Açık oturumları kapatılır."
   },
   "en": {
     "eyebrow": "Access management",
@@ -110,13 +117,17 @@
       "deactivated": "Staff deactivated",
       "activated": "Staff activated",
       "companiesUpdated": "Company assignments updated",
-      "updateFailed": "Update failed"
+      "updateFailed": "Update failed",
+      "ssoLinkApproved": "{{name}} will be linked on their first SSO sign-in within 24 hours",
+      "ssoUnlinked": "SSO link removed"
     },
     "aria": {
       "companyAssignment": "{{name}} company assignment",
       "edit": "{{name}} edit",
       "deactivate": "{{name}} deactivate",
-      "activate": "{{name}} activate"
+      "activate": "{{name}} activate",
+      "ssoApproveLink": "Allow SSO linking for {{name}}",
+      "ssoUnlink": "Remove SSO link of {{name}}"
     },
     "sso": {
       "button": "SSO / Directory",
@@ -167,6 +178,9 @@
       "jitHint": "Only for users matching a role mapping.",
       "saved": "Provider saved",
       "saveFailed": "Operation failed"
-    }
+    },
+    "ssoApproveLink": "Allow SSO linking (24 hours, one-time)",
+    "ssoUnlink": "Remove SSO link",
+    "ssoUnlinkConfirm": "Remove the organization identity link of {{name}}? Their open sessions will be closed."
   }
 }

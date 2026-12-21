@@ -63,6 +63,8 @@ export interface Staff {
   phone?: string;
   isActive: boolean;
   avatarUrl?: string;
+  /** Hesap bir kurumsal kimliğe (SSO) bağlı mı. */
+  ssoLinked?: boolean;
   assignedCompanies?: { companyId: string; company: Company }[];
   _count?: { assignedTickets: number };
 }

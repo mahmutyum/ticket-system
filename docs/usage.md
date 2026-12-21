@@ -336,8 +336,14 @@ on the login screen.
   removed from the group in the directory loses access. When **group → company mapping** is
   defined, company assignments are refreshed at every sign-in.
 - **JIT:** when enabled, a staff record is created on first sign-in for a user who holds a role
-  group but has no record in the system. An existing account with the same email is linked on its
-  first SSO sign-in.
+  group but has no record in the system.
+- **Linking existing accounts:** an existing account with the same email is linked automatically
+  on its first SSO sign-in **only** when the provider reports the email as verified
+  (OIDC `email_verified=true` on the `email` claim, or a signed SAML attribute) **and** the account
+  is not `admin` and has no MFA. Admin/MFA accounts, LDAP sign-ins (the `mail` attribute is often
+  user-editable) and accounts already linked to another identity need a one-time approval: in
+  Staff Management use **Allow SSO linking** (valid 24 h); **Remove SSO link** detaches an account
+  (and closes its sessions) so it can be linked to another provider.
 - **Disable local password sign-in:** staff sign in only via SSO; **admin accounts keep local
   sign-in for emergencies** (the "Yönetici girişi" (Administrator login) link on the login
   screen). The second factor (MFA) for SSO sign-ins is enforced at the identity provider.

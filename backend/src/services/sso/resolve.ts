@@ -12,8 +12,17 @@ import { companyMappingSchema, roleMappingSchema, type CompanyMapping, type Role
  * - Rol eşlemesi yoksa mevcut hesap kendi rolüyle girer; yeni hesap AÇILMAZ.
  * - JIT (yeni hesap) yalnızca ayar açıksa VE bir rol grubu eşleşiyorsa.
  * - Şirket eşlemesi tanımlıysa atamalar her girişte eşleşen gruplarla değiştirilir.
- * - Aynı e-postalı mevcut hesap ilk girişte bağlanır; farklı bir kimlikle zaten
- *   bağlıysa reddedilir (e-postayı taklit eden ikinci bir IdP hesabı devralamaz).
+ * - E-postayla OTOMATİK BAĞLAMA sıkıdır (hesap devralmayı önler):
+ *   · Hesap HERHANGİ bir sağlayıcıya (bu ya da başka) farklı bir kimlikle zaten
+ *     bağlıysa reddedilir (`identity_conflict`). Eskiden yalnızca AYNI sağlayıcı
+ *     kontrol ediliyordu: IdP A'ya bağlı hesap, aynı e-postayı sunan IdP B'ye
+ *     sessizce yeniden bağlanıyordu.
+ *   · Bağlanmamış yerel hesap yalnızca sağlayıcı e-postayı DOĞRULANMIŞ olarak
+ *     bildiriyorsa (`emailVerified`) ve hesap admin DEĞİLSE ve MFA'sı kapalıysa
+ *     otomatik bağlanır. Aksi hâlde admin'in açtığı tek seferlik bağlama onayı
+ *     gerekir (`linkApproved`). Eskiden LDAP'ta kendi `mail` özniteliğini ya da
+ *     OIDC'de doğrulanmamış e-postasını `admin@…` yapan biri admin hesabına
+ *     parolasız ve MFA'sız bağlanıp oturum alabiliyordu.
  */
 
 export interface SsoIdentity {
@@ -22,6 +31,12 @@ export interface SsoIdentity {
   email: string;
   name: string;
   groups: string[];
+  /**
+   * Sağlayıcı e-postanın sahipliğini DOĞRULANMIŞ olarak mı bildiriyor? OIDC'de
+   * yalnızca `email_verified === true`; SAML'de IdP imzalı öznitelik (true);
+   * LDAP'ta `mail` özniteliği çoğu dizinde kullanıcı tarafından yazılabilir (false).
+   */
+  emailVerified: boolean;
 }
 
 export type SsoFailure =
@@ -30,7 +45,16 @@ export type SsoFailure =
   | 'no_matching_group'
   | 'no_account'
   | 'inactive'
-  | 'identity_conflict';
+  | 'identity_conflict'
+  | 'link_not_allowed';
+
+export interface ResolveOptions {
+  /**
+   * Admin bu hesap için tek seferlik SSO bağlama onayı verdiyse true döner (ve
+   * onayı TÜKETİR). Verilmezse onay yok sayılır.
+   */
+  consumeLinkApproval?: (staffId: string) => Promise<boolean>;
+}
 
 /** `roleChanged`: eski access token'lar eski rolü taşır → çağıran geçersiz kılmalı. */
 export type SsoResolution = { staff: Staff; roleChanged: boolean } | { error: SsoFailure };
@@ -77,6 +101,7 @@ export async function resolveSsoStaff(
   provider: IdentityProvider,
   identity: SsoIdentity,
   allowedDomains: string[],
+  options: ResolveOptions = {},
 ): Promise<SsoResolution> {
   const email = identity.email.trim().toLowerCase();
   if (!email || !email.includes('@')) return { error: 'no_email' };
@@ -92,8 +117,15 @@ export async function resolveSsoStaff(
   });
   let staff = linked ?? (await prisma.staff.findUnique({ where: { email } }));
 
-  if (staff && !linked && staff.identityProviderId === provider.id && staff.externalSubject && staff.externalSubject !== identity.subject) {
-    return { error: 'identity_conflict' };
+  if (staff && !linked) {
+    // Başka bir kimliğe (bu ya da başka sağlayıcıda) bağlı hesap devralınamaz.
+    if (staff.identityProviderId || staff.externalSubject) return { error: 'identity_conflict' };
+    if (!staff.isActive) return { error: 'inactive' };
+    const privileged = staff.role === StaffRole.admin || staff.mfaEnabled;
+    const autoLinkable = identity.emailVerified && !privileged;
+    if (!autoLinkable && !(await options.consumeLinkApproval?.(staff.id))) {
+      return { error: 'link_not_allowed' };
+    }
   }
 
   if (!staff) {

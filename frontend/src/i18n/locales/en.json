@@ -201,6 +201,7 @@
       "no_account": "There is no staff account for this user; contact your administrator",
       "inactive": "Your account is inactive",
       "identity_conflict": "This email is linked to a different organization identity",
+      "link_not_allowed": "Linking this account to the organization identity requires administrator approval; contact your administrator",
       "session": "Could not sign in"
     }
   }

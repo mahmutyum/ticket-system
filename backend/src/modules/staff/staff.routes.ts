@@ -6,8 +6,9 @@ import bcrypt from 'bcrypt';
 import { createAuditLog } from '../../middleware/audit.js';
 import { invalidateAccessTokens } from '../../plugins/auth.js';
 import { strongPassword } from '../../utils/validation.js';
-import { commonErrorResponses, successResponseSchema } from '../../utils/api-schema.js';
+import { commonErrorResponses, errorResponseSchema, successResponseSchema } from '../../utils/api-schema.js';
 import { t } from '../../i18n/index.js';
+import { approveSsoLink, LINK_APPROVAL_TTL_SECONDS } from '../../services/sso/link-approval.js';
 
 const staffCreateSchema = z.object({
   email: z.string().email(),
@@ -42,6 +43,8 @@ const staffMutationSchema = staffProfileSchema.extend({
 });
 const staffListSchema = staffMutationSchema.extend({
   avatarUrl: z.string().nullable(),
+  /** Hesap bir kurumsal kimliğe (SSO) bağlı mı — kimlik ayrıntısı dönmez. */
+  ssoLinked: z.boolean(),
   createdAt: z.date(),
   _count: z.object({ assignedTickets: z.number().int().nonnegative() }),
   assignedCompanies: z.array(z.object({
@@ -109,13 +112,17 @@ export const staffRoutes: FastifyPluginAsyncZod = async (app) => {
         isActive: true,
         avatarUrl: true,
         createdAt: true,
+        identityProviderId: true,
         _count: { select: { assignedTickets: true } },
         assignedCompanies: {
           select: { companyId: true, company: { select: { name: true } } },
         },
       },
     });
-    reply.send({ success: true, data: staff });
+    reply.send({
+      success: true,
+      data: staff.map(({ identityProviderId, ...rest }) => ({ ...rest, ssoLinked: Boolean(identityProviderId) })),
+    });
   });
 
   // Create staff
@@ -256,6 +263,55 @@ export const staffRoutes: FastifyPluginAsyncZod = async (app) => {
     await invalidateAccessTokens(app.redis, id);
     await deleteAllSessions(app, id);
 
+    reply.send({ success: true });
+  });
+
+  // SSO hesap bağlama — tek seferlik onay (admin). Admin/MFA'lı hesaplar ve
+  // e-postayı doğrulanmış bildirmeyen sağlayıcılar (LDAP vb.) otomatik
+  // bağlanmaz; hesabın sahibi onay süresi içinde SSO ile girince bağlanır.
+  app.post('/:id/sso-link-approval', {
+    preValidation: [app.requireRole('admin')],
+    schema: {
+      params: idParamsSchema,
+      tags: ['Staff'],
+      summary: 'Personel için tek seferlik SSO bağlama onayı verir',
+      response: { 200: successResponseSchema, ...commonErrorResponses, 409: errorResponseSchema },
+    },
+  }, async (request, reply) => {
+    const { id } = request.params;
+    const staff = await app.prisma.staff.findUnique({ where: { id }, select: { id: true, isActive: true, identityProviderId: true } });
+    if (!staff?.isActive) return reply.status(404).send({ success: false, error: t(request, 'staff.notFound') });
+    if (staff.identityProviderId) return reply.status(409).send({ success: false, error: t(request, 'staff.ssoAlreadyLinked') });
+    await approveSsoLink(app.redis, id);
+    await createAuditLog({
+      entityType: 'staff', entityId: id, action: 'sso_link_approved',
+      changes: { ttlSeconds: LINK_APPROVAL_TTL_SECONDS },
+      performedBy: request.staffUser!.email, ipAddress: request.headers['x-real-ip'] as string,
+    });
+    reply.send({ success: true });
+  });
+
+  // SSO bağlantısını kaldırır (ör. hesabı başka bir sağlayıcıya taşımak için).
+  // Mevcut oturumlar kapatılır: bağlantının kaldırılması bir yetki değişikliğidir.
+  app.delete('/:id/sso-link', {
+    preValidation: [app.requireRole('admin')],
+    schema: {
+      params: idParamsSchema,
+      tags: ['Staff'],
+      summary: 'Personelin SSO bağlantısını kaldırır',
+      response: { 200: successResponseSchema, ...commonErrorResponses },
+    },
+  }, async (request, reply) => {
+    const { id } = request.params;
+    const staff = await app.prisma.staff.findUnique({ where: { id }, select: { id: true } });
+    if (!staff) return reply.status(404).send({ success: false, error: t(request, 'staff.notFound') });
+    await app.prisma.staff.update({ where: { id }, data: { identityProviderId: null, externalSubject: null } });
+    await invalidateAccessTokens(app.redis, id);
+    await deleteAllSessions(app, id);
+    await createAuditLog({
+      entityType: 'staff', entityId: id, action: 'sso_unlinked',
+      performedBy: request.staffUser!.email, ipAddress: request.headers['x-real-ip'] as string,
+    });
     reply.send({ success: true });
   });
 

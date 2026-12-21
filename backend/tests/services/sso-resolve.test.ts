@@ -54,8 +54,8 @@ function prismaWith(opts: { linked?: Row | null; byEmail?: Row | null; companies
   return { prisma, staffUpdate, staffCreate, scDelete, scCreate };
 }
 
-const identity = { subject: 'sub-1', email: 'Ayse@Firma.com', name: 'Ayşe', groups: ['IT-Staff'] };
-const existing = { id: 's1', email: 'ayse@firma.com', role: 'it_staff', isActive: true, identityProviderId: null, externalSubject: null };
+const identity = { subject: 'sub-1', email: 'Ayse@Firma.com', name: 'Ayşe', groups: ['IT-Staff'], emailVerified: true };
+const existing = { id: 's1', email: 'ayse@firma.com', role: 'it_staff', isActive: true, mfaEnabled: false, identityProviderId: null, externalSubject: null };
 
 describe('resolveSsoStaff', () => {
   it('eşleme yoksa mevcut hesap kendi rolüyle bağlanır', async () => {
@@ -112,5 +112,36 @@ describe('resolveSsoStaff', () => {
   it('pasif hesap giremez', async () => {
     const { prisma } = prismaWith({ byEmail: { ...existing, isActive: false } });
     expect(await resolveSsoStaff(prisma, provider(), identity, [])).toEqual({ error: 'inactive' });
+  });
+
+  it('başka bir sağlayıcıya bağlı hesap yeni sağlayıcıya YENİDEN BAĞLANAMAZ', async () => {
+    const { prisma, staffUpdate } = prismaWith({ byEmail: { ...existing, identityProviderId: 'idp-OTHER', externalSubject: 'x' } });
+    expect(await resolveSsoStaff(prisma, provider(), identity, [])).toEqual({ error: 'identity_conflict' });
+    expect(staffUpdate).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['admin hesabı', { ...existing, role: 'admin' }, identity],
+    ['MFA açık hesap', { ...existing, mfaEnabled: true }, identity],
+    ['doğrulanmamış e-posta (LDAP mail vb.)', existing, { ...identity, emailVerified: false }],
+  ])('%s onaysız otomatik bağlanmaz', async (_label, staff, ident) => {
+    const { prisma, staffUpdate } = prismaWith({ byEmail: staff });
+    expect(await resolveSsoStaff(prisma, provider(), ident, [])).toEqual({ error: 'link_not_allowed' });
+    expect(staffUpdate).not.toHaveBeenCalled();
+  });
+
+  it('admin onayı varsa korumalı hesap bağlanır ve onay tüketilir', async () => {
+    const { prisma, staffUpdate } = prismaWith({ byEmail: { ...existing, role: 'admin', mfaEnabled: true } });
+    const consume = vi.fn(async () => true);
+    const r = await resolveSsoStaff(prisma, provider(), { ...identity, emailVerified: false }, [], { consumeLinkApproval: consume });
+    expect('staff' in r).toBe(true);
+    expect(consume).toHaveBeenCalledWith('s1');
+    expect(staffUpdate).toHaveBeenCalled();
+  });
+
+  it('zaten bağlı hesap (sağlayıcı + subject) onay gerektirmeden girer', async () => {
+    const { prisma } = prismaWith({ linked: { ...existing, role: 'admin', mfaEnabled: true, identityProviderId: 'idp-1', externalSubject: 'sub-1' } });
+    const r = await resolveSsoStaff(prisma, provider(), { ...identity, emailVerified: false }, []);
+    expect('staff' in r).toBe(true);
   });
 });
