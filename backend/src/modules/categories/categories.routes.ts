@@ -1,3 +1,4 @@
+import type { FastifyInstance } from 'fastify';
 import { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { createAuditLog } from '../../middleware/audit.js';
@@ -39,6 +40,35 @@ const categorySchema = categorySummarySchema.extend({
   createdAt: z.date(),
 });
 const categoryResponseSchema = z.object({ success: z.literal(true), data: categorySchema });
+
+/**
+ * Üst kategori geçerli mi?
+ *
+ * parentId eskiden doğrulanmıyordu: başka bir şirketin kategorisi üst olarak
+ * seçilebiliyordu (o şirketin kategori adı/yapısı diğer şirketin portal ağacına
+ * karışıyordu; global alt kategori bir şirkete bağlanıyordu) ve bir kategori kendi
+ * alt kategorisinin altına taşınarak döngü kurulabiliyordu (ağaç gezen kodlar
+ * sonsuz döngüye girer). Kural: üst ya global ya da aynı şirkette; zincirde
+ * kategorinin kendisi yok.
+ */
+async function isValidParent(
+  prisma: FastifyInstance['prisma'],
+  parentId: string,
+  childCompanyId: string | null,
+  childId?: string,
+): Promise<boolean> {
+  const parent = await prisma.category.findUnique({ where: { id: parentId }, select: { companyId: true } });
+  if (!parent) return false;
+  if (parent.companyId !== null && parent.companyId !== childCompanyId) return false;
+  if (!childId) return true;
+  let cursor: string | null = parentId;
+  for (let depth = 0; cursor && depth < 50; depth++) {
+    if (cursor === childId) return false;
+    const node: { parentId: string | null } | null = await prisma.category.findUnique({ where: { id: cursor }, select: { parentId: true } });
+    cursor = node?.parentId ?? null;
+  }
+  return cursor === null;
+}
 
 export const categoryRoutes: FastifyPluginAsyncZod = async (app) => {
   // Staff: tüm aktif kategorileri listele (raporlar filtre dropdown'ı için)
@@ -155,6 +185,9 @@ export const categoryRoutes: FastifyPluginAsyncZod = async (app) => {
     if (body.autoAssignTo && !(await isAssignableStaff(app.prisma, body.autoAssignTo, body.companyId ?? null))) {
       return reply.status(400).send({ success: false, error: t(request, 'categories.assigneeNotAllowed') });
     }
+    if (body.parentId && !(await isValidParent(app.prisma, body.parentId, body.companyId ?? null))) {
+      return reply.status(400).send({ success: false, error: t(request, 'categories.invalidParent') });
+    }
 
     const category = await app.prisma.category.create({
       data: body,
@@ -179,7 +212,7 @@ export const categoryRoutes: FastifyPluginAsyncZod = async (app) => {
 
     const existing = await app.prisma.category.findUnique({
       where: { id },
-      select: { id: true, companyId: true },
+      select: { id: true, companyId: true, parentId: true },
     });
     if (!existing) return reply.status(404).send({ success: false, error: t(request, 'categories.notFound') });
 
@@ -197,6 +230,11 @@ export const categoryRoutes: FastifyPluginAsyncZod = async (app) => {
     const targetCompanyId = body.companyId !== undefined ? body.companyId : existing.companyId;
     if (body.autoAssignTo && !(await isAssignableStaff(app.prisma, body.autoAssignTo, targetCompanyId ?? null))) {
       return reply.status(400).send({ success: false, error: t(request, 'categories.assigneeNotAllowed') });
+    }
+    // Şirket değişirse mevcut üst de yeniden denetlenir.
+    const targetParentId = body.parentId !== undefined ? body.parentId : existing.parentId;
+    if (targetParentId && !(await isValidParent(app.prisma, targetParentId, targetCompanyId ?? null, id))) {
+      return reply.status(400).send({ success: false, error: t(request, 'categories.invalidParent') });
     }
 
     const category = await app.prisma.category.update({
