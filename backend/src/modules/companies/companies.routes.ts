@@ -87,6 +87,11 @@ const customFieldSchema = z.object({
   fieldType: z.string(), options: z.unknown(), required: z.boolean(), sortOrder: z.number().int(),
   isActive: z.boolean(), placeholder: z.string().nullable(), createdAt: z.date(),
 });
+/**
+ * Kimliksiz uçlarda dönen kategori: otomatik atanan personelin kimliği (autoAssignTo)
+ * iç bilgidir, portala gönderilmez (yanıt şeması fazla alanı ayıklar).
+ */
+const publicCategorySchema = categorySchema.omit({ autoAssignTo: true });
 const responseOf = <T extends z.ZodTypeAny>(data: T) => z.object({ success: z.literal(true), data });
 const messageResponseSchema = z.object({ success: z.literal(true), message: z.string() });
 
@@ -181,23 +186,27 @@ export const companyRoutes: FastifyPluginAsyncZod = async (app) => {
     reply.send({ success: true, data: companies });
   });
 
-  // Get company detail with locations and categories
+  // Public: şirket detayı (portal formu). Yalnızca ETKİN şirket ve yalnızca portalın
+  // ihtiyaç duyduğu alanlar: eskiden tam kayıt dönüyordu — IT grup e-postası
+  // (notificationEmail), iç ayarlar (settings), pasif şirketler ve kategorilerin
+  // otomatik atama personel kimliği kimliksiz okunabiliyordu.
   app.get('/:id', { schema: {
     params: idParamsSchema,
     tags: ['Companies'],
     summary: 'Şirket detayını getir',
     response: {
-      200: responseOf(companySchema.extend({
-        locations: z.array(locationSchema), categories: z.array(categorySchema),
+      200: responseOf(publicCompanySchema.extend({
+        locations: z.array(locationSchema), categories: z.array(publicCategorySchema),
         customFields: z.array(customFieldSchema),
       })),
       ...commonErrorResponses,
     },
   } }, async (request, reply) => {
     const { id } = request.params;
-    const company = await app.prisma.company.findUnique({
-      where: { id },
-      include: {
+    const company = await app.prisma.company.findFirst({
+      where: { id, isActive: true },
+      select: {
+        id: true, name: true, groupType: true, logo: true, primaryColor: true, allowedDomains: true, portalDomains: true,
         locations: { where: { isActive: true }, orderBy: { name: 'asc' } },
         categories: { where: { isActive: true }, orderBy: { sortOrder: 'asc' } },
         customFields: { where: { isActive: true }, orderBy: { sortOrder: 'asc' } },
@@ -217,7 +226,7 @@ export const companyRoutes: FastifyPluginAsyncZod = async (app) => {
   } }, async (request, reply) => {
     const { id } = request.params;
     const locations = await app.prisma.location.findMany({
-      where: { companyId: id, isActive: true },
+      where: { companyId: id, isActive: true, company: { isActive: true } },
       orderBy: { name: 'asc' },
     });
     reply.send({ success: true, data: locations });
@@ -226,9 +235,13 @@ export const companyRoutes: FastifyPluginAsyncZod = async (app) => {
   // Get company categories (public)
   app.get('/:id/categories', { schema: {
     params: idParamsSchema, tags: ['Companies'], summary: 'Şirket kategorilerini getir',
-    response: { 200: responseOf(z.array(categorySchema)), ...commonErrorResponses },
+    response: { 200: responseOf(z.array(publicCategorySchema)), ...commonErrorResponses },
   } }, async (request, reply) => {
     const { id } = request.params;
+    // Pasif ya da olmayan şirket için global kategoriler de listelenmez.
+    if (!(await app.prisma.company.findFirst({ where: { id, isActive: true }, select: { id: true } }))) {
+      return reply.send({ success: true, data: [] });
+    }
     const categories = await app.prisma.category.findMany({
       where: {
         OR: [{ companyId: id }, { companyId: null }],
@@ -245,6 +258,9 @@ export const companyRoutes: FastifyPluginAsyncZod = async (app) => {
     response: { 200: responseOf(z.array(customFieldSchema)), ...commonErrorResponses },
   } }, async (request, reply) => {
     const { id } = request.params;
+    if (!(await app.prisma.company.findFirst({ where: { id, isActive: true }, select: { id: true } }))) {
+      return reply.send({ success: true, data: [] });
+    }
     const fields = await app.prisma.customField.findMany({
       where: {
         OR: [{ companyId: id }, { companyId: null }],

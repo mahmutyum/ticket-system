@@ -7,7 +7,8 @@ import { z } from 'zod';
 const attachmentParamsSchema = z.object({ id: z.string().min(1).max(128) });
 const attachmentQuerySchema = z.object({ token: z.string().min(16).max(128).optional() });
 const brandingParamsSchema = z.object({
-  companyId: z.string().min(1).max(128),
+  // cuid: yol parçası olarak kullanılır — '..' ya da başka bir dizin adı verilemesin.
+  companyId: z.string().cuid(),
   file: z.string().regex(/^[a-zA-Z0-9_-]+\.(png|jpg|webp)$/),
 });
 
