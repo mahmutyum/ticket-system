@@ -178,20 +178,41 @@ remote targets; details: [operations](operations.md).
 The release pipeline publishes multi-arch (amd64/arm64) images to
 [GHCR](https://github.com/mahmutyum/ticket-system/pkgs/container/ticket-system-backend):
 `ticket-system-backend`, `ticket-system-frontend`, `ticket-system-backup`,
-`ticket-system-proxy`. Tag scheme: `:1.3.2` (exact), `:1.3` (latest patch of the
+`ticket-system-proxy`. Tag scheme: `:1.4.0` (exact), `:1.4` (latest patch of the
 minor), `:latest`.
 
 ```bash
 mkdir ticket-system && cd ticket-system   # only .env + compose file are needed
 cp /path/to/.env.example .env             # or download it from the repo
 ./scripts/check-production-env.sh .env    # from the repo (a clone or raw download)
-VERSION=1.3.2 docker compose -f docker-compose.hub.yml up -d
+VERSION=1.4.0 docker compose -f docker-compose.hub.yml up -d
 ```
 
 Pinning `VERSION` to a full version keeps updates explicit: bump it manually after
 reading the release notes — auto-update is not built in by design (migrations are
 forward-only). `docker compose -f docker-compose.hub.yml pull && \
 docker compose -f docker-compose.hub.yml up -d` performs the update in place.
+
+#### Verifying images (v1.4+)
+
+From v1.4 on, published images are keylessly signed with
+[cosign](https://docs.sigstore.dev/) and carry an SBOM and build provenance. You can
+verify that an image was built by this repository's release pipeline before pulling it:
+
+```bash
+cosign verify ghcr.io/mahmutyum/ticket-system-backend:1.4.0 \
+  --certificate-identity-regexp '^https://github.com/mahmutyum/ticket-system/\.github/workflows/release\.yml@refs/tags/v' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+Images of v1.3.2 and earlier are unsigned; verification fails for them.
+
+#### Container hardening (v1.4+)
+
+The compose files start every service with `no-new-privileges`, `cap_drop: ALL` and only
+the capabilities its startup preparation needs. If your own `docker-compose.override.yml`
+adds a preparation step that needs root privileges (e.g. a volume with different
+ownership), add the required capability to that service with `cap_add`.
 
 ### Option B — build from source
 

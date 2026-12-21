@@ -76,6 +76,33 @@ must not be scheduled without human approval:
 For deletion, run `db:retention:apply` in a maintenance window after a fresh backup. The
 output is JSON and can be monitored by a central log/alerting system.
 
+## Audit log (v1.4)
+
+The audit log is read, filtered and exported to CSV on `/staff/audit-log` (`admin` only).
+Records are bound together by a hash chain; the **Verify chain** button (or
+`GET /audit-logs/verify`) recomputes the whole chain.
+
+- **Intact:** the number of verified records and the chain head (`#seq · hash`) are shown.
+- **Broken:** the sequence number of the first inconsistent record and the reason (hash
+  mismatch / sequence gap / chain head mismatch) are shown. It means a record was altered
+  or deleted directly in the database; treat it as an incident and compare with a backup.
+- **Unsealed:** records that predate v1.4 are not part of the chain; they are counted
+  separately and are not an error.
+
+**Store the chain head outside the system.** The chain proves a change in the middle by
+itself; it cannot prove records deleted from the **tail**, nor a full rewrite by someone
+holding both the database and `CREDENTIALS_ENC_KEY`. Record the `#seq · hash` value from
+the verification output regularly (e.g. weekly) somewhere the application cannot write: a
+password manager, a separate server, a printout. If on a later verification the hash at
+that sequence number differs, or the chain head is behind it, records have been removed.
+
+**Retention:** `AUDIT_RETENTION_DAYS` (default `0` = forever; minimum 90 when set).
+Expired records are only deleted by `db:retention:apply`, from the start of the chain;
+the remaining chain stays verifiable. `db:retention:check` only reports the count.
+
+When `CREDENTIALS_ENC_KEY` is rotated the chain key is re-encrypted as well
+(`db:rotate-credentials-key`); the chain itself does not change.
+
 ## Metrics (Prometheus)
 
 If `METRICS_TOKEN` is defined, the backend exposes the `/metrics` endpoint with a Bearer

@@ -2,19 +2,20 @@
 
 🇬🇧 **English** · [🇹🇷 Türkçe](roadmap.tr.md)
 
-The project's current maturity and planned work. Status: 2026-11-21 (v1.3.2).
+The project's current maturity and planned work. Status: 2026-12-21 (v1.4.0 released).
 
 ## Maturity summary
 
 | Area | Status |
 |---|---|
 | Feature scope | 🟢 Ticket lifecycle, SLA, reports, tasks, credential vault, MFA |
+| Security and audit | 🟢 Audit log screen + hash chain, per-role MFA enforcement, vault step-up, hashed access tokens (v1.4) |
 | Bilingual support | 🟢 TR/EN (UI + API messages + email/SMS templates) |
 | Setup / deploy | 🟢 Docker Compose, Coolify and Nginx documented |
 | Migration | 🟢 Versioned; verifiable on real PostgreSQL |
-| Backend tests | 🟢 444 unit/route/worker tests |
-| Frontend tests | 🟢 34 unit tests + 12 Playwright smoke/axe scenarios |
-| Integration | 🟢 61 tests — real PostgreSQL + Redis; end-to-end with a fake OIDC provider, a signed SAML response and a local webhook receiver |
+| Backend tests | 🟢 586 unit/route/worker tests |
+| Frontend tests | 🟢 34 unit tests + 16 Playwright smoke/axe scenarios |
+| Integration | 🟢 90 tests — real PostgreSQL + Redis; end-to-end with a fake OIDC provider, a signed SAML response and a local webhook receiver |
 | API documentation | 🟢 Request/response contracts on critical routes (OpenAPI) |
 | Code quality | 🟢 Backend + frontend lint-clean, typed |
 | SLA accuracy | 🟢 Pausing, business-hours calendar/holidays, pre-breach warnings, escalation (v1.1) |
@@ -22,7 +23,7 @@ The project's current maturity and planned work. Status: 2026-11-21 (v1.3.2).
 | Observability | 🟢 Prometheus `/metrics` + sample alert rules (v1.1) |
 | Backup | 🟢 Automatic (backup profile): rclone remote targets, age encryption, GFS, restore drills (v1.2) |
 | Manageability | 🟢 Dictionaries ("Sözlükler") managed from the panel; behavior depends on the status CLASS (v1.3) |
-| Container images | 🟢 GHCR multi-arch (amd64/arm64) publish pipeline + git-cliff changelog (v1.3.2) |
+| Container images | 🟢 GHCR multi-arch (amd64/arm64) publish pipeline + git-cliff changelog (v1.3.2); vulnerability scan, SBOM, cosign signature, hardened compose (v1.4) |
 
 ## Release plan
 
@@ -33,6 +34,7 @@ The project's current maturity and planned work. Status: 2026-11-21 (v1.3.2).
 | **v1.3** ✅ | DB-managed dictionaries (company type, status, priority…), "Taleplerim" (My tickets), S3 storage |
 | **v1.3.1** ✅ | Security/maintenance: zod 4, Node 24 LTS, nginx 1.30, English-primary docs |
 | **v1.3.2** ✅ | Dependency majors (Prisma 7, React 19, Vite 8, Tailwind 4, BullMQ 6…), GHCR image publish, git-cliff changelog |
+| **v1.4** ✅ | Security and auditability: audit log screen + hash chain, MFA enforcement + recovery codes, vault step-up, hashed access tokens, Redis rate limiting, supply chain + container hardening |
 
 ---
 
@@ -432,6 +434,89 @@ scale, redundancy and persistence outside the container.
 
 ---
 
+## v1.4 — ✅ released (v1.4.0, 2026-12-21)
+
+Theme: **security and auditability.** Closes the gaps found in a code review after
+v1.3.2 — not new features, but finishing the protections already in place. Details and
+upgrade notes: [CHANGELOG](../CHANGELOG.md).
+
+### 1. Audit log viewer and tamper evidence
+
+Until v1.3.2 the audit log was **write-only**: seeing vault reveals or failed sign-ins
+meant opening the database.
+
+- `/staff/audit-log` (`admin` only): filter by type, action, actor and date; pagination;
+  CSV export (escaped against formula injection; the export itself is audited).
+- **Hash chain:** each record is bound to the previous record's hash with HMAC-SHA256.
+  An altered row or a row deleted from the middle shows up under "Verify chain". The key
+  is stored in the database encrypted with `CREDENTIALS_ENC_KEY`.
+- **Retention:** `AUDIT_RETENTION_DAYS` (default 0 = forever, minimum 90). Pruning only
+  happens through `db:retention:apply`, from the start of the chain, keeping the last
+  deleted hash as an anchor; the scheduled job only reports the count.
+
+**Known limit:** the chain lives inside the database. Someone with both the database and
+the encryption key can recompute it from scratch, and records deleted from the tail
+cannot be detected from the chain itself. The answer to both is the same: store the chain
+head from the verification output (`headSeq` + `headHash`) outside the system regularly
+(see [operations.md](operations.md)).
+
+### 2. MFA enforcement and recovery codes
+
+- An admin can make MFA mandatory **per role** (Staff → SSO / Directory → "Roles that
+  require MFA"). An account in such a role can only reach the Account page until it sets
+  up MFA; enforcement is server-side (403 `mfa_setup_required`), the UI only redirects.
+- With OIDC/SAML sign-in the second factor is delegated to the identity provider (the
+  v1.1 decision stands).
+- Enabling MFA generates **10 single-use recovery codes**, shown once, stored only as
+  hashes. They work in place of a TOTP code at sign-in and can be regenerated.
+- An admin can reset the MFA of a staff member who lost their phone and codes (not their
+  own); all of that member's sessions are closed.
+- Lockout guard: an admin whose own session does not satisfy MFA cannot add the `admin`
+  role to the mandatory list. An account in a mandatory role cannot disable MFA.
+
+### 3. Step-up authentication for the vault
+
+- Revealing a password requires an authentication within the last 5 minutes: a fresh
+  sign-in or `POST /auth/staff/step-up` (TOTP for MFA accounts, password otherwise). A
+  session left open does not open the vault by itself.
+- Per-user reveal cap (30 per 10 minutes); exceeding it is written to the audit log.
+
+**Deviation from the plan:** notifying managers on unusual reveal volume was **not
+built** — only the cap and the audit record exist. An SSO user with neither a local
+password nor TOTP signs in again to step up.
+
+### 4. Public access tokens are no longer stored in plaintext
+
+- `tickets.access_token` is replaced by a SHA-256 hash (lookup) plus an AES-256-GCM
+  encrypted copy (to rebuild the link in emails). A database or backup leak no longer
+  yields working ticket links without the encryption key.
+- The transition is automatic: the migration computes the hash, the application writes
+  the encrypted copy and clears the plaintext on first start.
+- The public SSE channel is keyed by ticket id instead of the token.
+
+### 5. Distributed rate limiting
+
+Rate-limit counters live in Redis: they survive restarts and are shared across backend
+replicas. If Redis is unreachable requests are not rejected (the counter is skipped).
+
+### 6. Supply chain and container hardening
+
+- Dependabot also watches npm (backend, frontend, backup-service), Dockerfile base images
+  and compose images; minor updates are grouped.
+- Release gate: every image is scanned with Grype; a high/critical vulnerability **with a
+  published fix** stops the release.
+- Published images carry an SBOM and build provenance and are keylessly signed with cosign.
+- Compose: `no-new-privileges`, `cap_drop: ALL` plus the smallest measured capability set
+  per service, `pids_limit`. The frontend gets no capability at all.
+- HSTS on the built-in proxy; `Permissions-Policy` on both nginx configs;
+  `X-XSS-Protection` removed.
+
+**Deviation from the plan:** Grype was chosen over Trivy as the scanner (its action is
+more actively maintained). A `read_only` root filesystem and memory limits
+were not applied: the former needs the entrypoints rewritten, the latter per-install sizing.
+
+---
+
 ## Ongoing operations
 
 - Besides taking backups, also run the restore drill periodically (automated with v1.2).
@@ -440,9 +525,26 @@ scale, redundancy and persistence outside the container.
 - For internet-facing installations, treat access control and `ENABLE_API_DOCS=false` as
   mandatory.
 
-## v1.4 candidates (unscheduled)
+## v1.5 candidates (unscheduled)
 
-Deliberately left open after v1.3.x; none is scheduled:
+None is scheduled. The first group is what remains from the v1.4 security review:
+
+- **Malware scanning of uploads:** an optional ClamAV profile; today only MIME +
+  magic-byte checks exist.
+- **KVKK/GDPR tooling:** export and anonymization by requester email; retention today
+  only covers attachments and the audit log.
+- **Staff password reset by email:** today only an admin can reset.
+- **API keys:** scoped, revocable tokens for integrations.
+- **WebAuthn / passkeys** as a second factor.
+- **New-device sign-in notification** and a manager alert on unusual vault reveal volume.
+- **Vault key versioning** (`kid`): gradual key rotation without downtime.
+- **CAPTCHA / proof-of-work on the public form** (optional, for internet-facing installs).
+- **Automatic external anchoring of the audit chain head** (e.g. written to a backup target).
+- **`read_only` root filesystem and memory limits** for the containers.
+- **Automation rules:** auto-assignment, priority and tags by category/keyword.
+- **Ticket-less webhook events** (deferred in v1.2): job failure, backup failure.
+
+Left open after v1.3.x:
 
 - **Status transition workflow** (optional v1.3 item): a per-company allowed-transitions
   definition; today every transition is free.

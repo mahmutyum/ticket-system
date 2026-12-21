@@ -74,6 +74,33 @@ Otomatik raporlama için host cron/systemd timer ile her gün yalnızca check mo
 Silme işlemi için bakım penceresinde güncel backup sonrası `db:retention:apply`
 çalıştırın. Çıktı JSON'dur ve merkezi log/uyarı sistemi tarafından izlenebilir.
 
+## Denetim kaydı (v1.4)
+
+Denetim kaydı `/staff/audit-log` ekranından (yalnızca `admin`) okunur, filtrelenir ve
+CSV'ye aktarılır. Kayıtlar bir özet zinciriyle birbirine bağlıdır; ekrandaki **Zinciri
+doğrula** düğmesi (ya da `GET /audit-logs/verify`) bütün zinciri yeniden hesaplar.
+
+- **Sağlam:** doğrulanan kayıt sayısı ve zincir başı (`#sıra · özet`) gösterilir.
+- **Bozuk:** ilk tutarsız kaydın sıra numarası ve nedeni (özet uyuşmuyor / sıra boşluğu /
+  zincir sonu uyuşmuyor) gösterilir. Bu, bir kaydın veritabanında elle değiştirildiği ya
+  da silindiği anlamına gelir; olay olarak ele alın ve yedekle karşılaştırın.
+- **Mühürsüz:** v1.4 öncesinden kalan kayıtlar zincire dahil değildir; sayıları ayrıca
+  gösterilir ve hata sayılmaz.
+
+**Zincir başını sistem dışında saklayın.** Zincir, ortadaki bir değişikliği kendi başına
+kanıtlar; **sondan** silinen kayıtları ve hem veritabanına hem `CREDENTIALS_ENC_KEY`'e
+sahip birinin zinciri baştan yeniden yazmasını kanıtlayamaz. Doğrulama çıktısındaki
+`#sıra · özet` değerini düzenli olarak (ör. haftalık) uygulamanın yazamadığı bir yere
+kaydedin: parola yöneticisi, ayrı bir sunucu, basılı kayıt. Sonraki doğrulamada o sıra
+numarasındaki özet aynı değilse ya da zincir başı o sıranın gerisindeyse kayıt silinmiştir.
+
+**Saklama süresi:** `AUDIT_RETENTION_DAYS` (varsayılan `0` = süresiz; tanımlanırsa en az
+90). Süresi dolan kayıtlar yalnızca `db:retention:apply` ile, zincirin başından silinir;
+kalan zincir doğrulanabilir kalır. `db:retention:check` yalnızca sayıyı raporlar.
+
+`CREDENTIALS_ENC_KEY` döndürülürken zincir anahtarı da yeniden şifrelenir
+(`db:rotate-credentials-key`); zincirin kendisi değişmez.
+
 ## Metrikler (Prometheus)
 
 `METRICS_TOKEN` tanımlıysa backend `/metrics` ucunu Bearer token ile yayınlar (boşsa uç

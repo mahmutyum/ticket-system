@@ -308,6 +308,26 @@ Ticket dağılımı, personel performansı, kategori kırılımı, genel bakış
 Personel ekleme/düzenleme/silme, rol atama ve **şirket kapsamı** belirleme. Tüm işlemler
 audit log'a yazılır.
 
+#### MFA zorunluluğu ve sıfırlama (v1.4)
+
+- **SSO / Dizin → MFA zorunlu roller:** seçilen rollerdeki hesaplar MFA kurmadan panelin
+  geri kalanına erişemez; girişte doğrudan Hesabım sayfasındaki kuruluma yönlendirilirler.
+  OIDC/SAML ile girenlerde ikinci faktör kimlik sağlayıcıya devredilir. Kendi hesabınızda
+  MFA yokken `admin` rolünü zorunlu kılamazsınız (kilitlenme koruması) — önce kendi MFA'nızı kurun.
+- **Kurtarma kodları:** MFA etkinleştirilince 10 tek kullanımlık kod **bir kez** gösterilir.
+  Telefon yokken giriş ekranındaki "kurtarma kodu kullan" bağlantısıyla girilir. Hesabım
+  sayfasından yenilenebilir (eskiler geçersiz olur).
+- **MFA sıfırlama:** telefonunu ve kodlarını kaybeden personel için listede kalkan
+  simgesi. MFA kurulumu ve kodlar silinir, kişinin tüm oturumları kapanır. Kendi
+  hesabınız için kullanılamaz.
+
+### Denetim kaydı — `/staff/audit-log` (v1.4, yalnızca `admin`)
+
+Kim, ne zaman, ne yaptı: girişler, kasa görüntülemeleri, yetki ve ayar değişiklikleri.
+Tür, işlem, yapan ve tarihe göre filtrelenir; CSV'ye aktarılır. "Zinciri doğrula"
+kayıtların veritabanında elle değiştirilip değiştirilmediğini denetler — ayrıntı:
+[operations.tr.md](operations.tr.md#denetim-kaydı-v14).
+
 #### SSO / Dizin — kimlik sağlayıcılar
 
 Personel girişi için **OpenID Connect** (Entra ID, Keycloak, Google Workspace…),
@@ -383,6 +403,10 @@ Kurumsal şifreleri (sunucu, lisans, servis hesapları) saklamak için. Hash'len
 - "Göster" dendiğinde şifre sunucuda çözülür, ekranda birkaç saniye sonra otomatik gizlenir
   ve **her görüntüleme audit log'a yazılır**.
 - Panoya kopyalama, arama ve filtreleme desteklenir.
+- **Yeniden doğrulama (v1.4):** şifre görüntülemek ve kopyalamak, son 5 dakika içinde
+  yapılmış bir kimlik doğrulaması ister. Süre dolduysa bir pencere açılır: MFA'sı olan
+  hesap authenticator kodunu, olmayan hesap parolasını girer; işlem kaldığı yerden sürer.
+  Kullanıcı başına 10 dakikada en fazla 30 görüntüleme yapılabilir.
 
 > **Kritik:** Şifreleme anahtarı `CREDENTIALS_ENC_KEY` ortam değişkenindedir ve veritabanında
 > **tutulmaz**. Anahtarı kaybedersen veya değiştirirsen kasadaki tüm kayıtlar kalıcı olarak

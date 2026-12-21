@@ -2,19 +2,20 @@
 
 [🇬🇧 English](roadmap.md) · 🇹🇷 **Türkçe**
 
-Projenin güncel olgunluğu ve planlanan işler. Durum: 2026-11-21 (v1.3.2).
+Projenin güncel olgunluğu ve planlanan işler. Durum: 2026-12-21 (v1.4.0 yayında).
 
 ## Olgunluk özeti
 
 | Alan | Durum |
 |---|---|
 | Özellik kapsamı | 🟢 Ticket yaşam döngüsü, SLA, raporlar, görevler, kasa, MFA |
+| Güvenlik ve denetim | 🟢 Denetim kaydı ekranı + özet zinciri, rol bazlı MFA zorunluluğu, kasa step-up, özetlenmiş erişim belirteçleri (v1.4) |
 | Çok dillilik | 🟢 TR/EN (arayüz + API mesajları + e-posta/SMS şablonları) |
 | Kurulum / deploy | 🟢 Docker Compose, Coolify ve Nginx belgeli |
 | Migration | 🟢 Versiyonlu; gerçek PostgreSQL üzerinde doğrulanabilir |
-| Backend testleri | 🟢 444 birim/route/worker testi |
-| Frontend testleri | 🟢 34 birim testi + 12 Playwright smoke/axe senaryosu |
-| Entegrasyon | 🟢 61 test — gerçek PostgreSQL + Redis; sahte OIDC sağlayıcısı, imzalı SAML yanıtı ve yerel webhook alıcısıyla uçtan uca |
+| Backend testleri | 🟢 586 birim/route/worker testi |
+| Frontend testleri | 🟢 34 birim testi + 16 Playwright smoke/axe senaryosu |
+| Entegrasyon | 🟢 90 test — gerçek PostgreSQL + Redis; sahte OIDC sağlayıcısı, imzalı SAML yanıtı ve yerel webhook alıcısıyla uçtan uca |
 | API dokümantasyonu | 🟢 Kritik route'larda request/response sözleşmeleri (OpenAPI) |
 | Kod kalitesi | 🟢 Backend + frontend lint temiz, tipli |
 | SLA doğruluğu | 🟢 Duraklatma, mesai takvimi/tatiller, ihlal öncesi uyarı, eskalasyon (v1.1) |
@@ -22,7 +23,7 @@ Projenin güncel olgunluğu ve planlanan işler. Durum: 2026-11-21 (v1.3.2).
 | Gözlemlenebilirlik | 🟢 Prometheus `/metrics` + örnek alarm kuralları (v1.1) |
 | Yedekleme | 🟢 Otomatik (backup profili): rclone uzak hedefler, age şifreleme, GFS, restore provası (v1.2) |
 | Yönetilebilirlik | 🟢 Sözlükler panelden yönetilir; davranış durum SINIFINA bağlıdır (v1.3) |
-| Container imajları | 🟢 GHCR çok mimarili (amd64/arm64) yayın hattı + git-cliff changelog (v1.3.2) |
+| Container imajları | 🟢 GHCR çok mimarili (amd64/arm64) yayın hattı + git-cliff changelog (v1.3.2); açık taraması, SBOM, cosign imzası, sertleştirilmiş compose (v1.4) |
 
 ## Sürüm planı
 
@@ -33,6 +34,7 @@ Projenin güncel olgunluğu ve planlanan işler. Durum: 2026-11-21 (v1.3.2).
 | **v1.3** ✅ | DB'den yönetilen sözlükler (şirket türü, durum, öncelik…), "Taleplerim", S3 depolama |
 | **v1.3.1** ✅ | Güvenlik/bakım: zod 4, Node 24 LTS, nginx 1.30, İngilizce öncelikli dokümantasyon |
 | **v1.3.2** ✅ | Bağımlılık major'ları (Prisma 7, React 19, Vite 8, Tailwind 4, BullMQ 6…), GHCR imaj yayını, git-cliff changelog |
+| **v1.4** ✅ | Güvenlik ve denetlenebilirlik: denetim kaydı ekranı + özet zinciri, MFA zorunluluğu + kurtarma kodları, kasa step-up, özetlenmiş erişim belirteçleri, Redis hız sınırı, tedarik zinciri + konteyner sertleştirmesi |
 
 ---
 
@@ -409,15 +411,113 @@ ve konteyner-dışı kalıcılık için.
 
 ---
 
+## v1.4 — ✅ yayınlandı (v1.4.0, 2026-12-21)
+
+Tema: **güvenlik ve denetlenebilirlik.** v1.3.2 sonrası kod incelemesinde bulunan
+eksikler kapatıldı; yeni özellik değil, mevcut korumaların tamamlanması. Ayrıntı ve
+yükseltme notları: [CHANGELOG](../CHANGELOG.md).
+
+### 1. Denetim kaydı görüntüleyici ve kurcalama kanıtı
+
+Denetim kaydı v1.3.2'ye kadar yalnızca **yazılıyordu**: kasa görüntülemelerini ya da
+başarısız girişleri görmek için veritabanına girmek gerekiyordu.
+
+- `/staff/audit-log` (yalnızca `admin`): tür, işlem, yapan ve tarih filtresi; sayfalama;
+  CSV dışa aktarma (formül enjeksiyonuna karşı kaçışlı, dışa aktarmanın kendisi de kayda yazılır).
+- **Özet zinciri:** her kayıt bir önceki kaydın özetine HMAC-SHA256 ile bağlanır. Satır
+  değiştirme ya da aradan silme "Zinciri doğrula" ile ortaya çıkar. Anahtar veritabanında
+  `CREDENTIALS_ENC_KEY` ile şifreli tutulur.
+- **Saklama süresi:** `AUDIT_RETENTION_DAYS` (varsayılan 0 = süresiz, en az 90). Budama
+  yalnızca `db:retention:apply` ile, zincirin başından yapılır ve son silinen özet çapa
+  olarak saklanır; zamanlanmış görev yalnızca sayıyı raporlar.
+
+**Bilinen sınır:** zincir veritabanı içinde tutulur. Hem veritabanına hem şifreleme
+anahtarına erişen biri zinciri baştan yeniden hesaplayabilir; sondan silinen kayıtlar da
+zincirin kendisinden anlaşılamaz. İkisi için çözüm aynıdır: doğrulama çıktısındaki zincir
+başını (`headSeq` + `headHash`) düzenli olarak sistem dışında saklamak
+(bkz. [operations.tr.md](operations.tr.md)).
+
+### 2. MFA zorunluluğu ve kurtarma kodları
+
+- Admin, **rol bazında** MFA'yı zorunlu kılabilir (Personel → SSO / Dizin → "MFA zorunlu
+  roller"). Zorunlu roldeki hesap MFA kurana dek yalnızca Hesabım sayfasına erişir;
+  denetim sunucudadır (403 `mfa_setup_required`), arayüz yalnızca yönlendirir.
+- OIDC/SAML ile girişte ikinci faktör kimlik sağlayıcıya devredilir (v1.1 kararı korunur).
+- MFA etkinleştirilince **10 tek kullanımlık kurtarma kodu** üretilir, bir kez gösterilir,
+  yalnızca özetleri saklanır. Girişte TOTP kodu yerine kullanılabilir; yenilenebilir.
+- Admin, telefonunu ve kodlarını kaybeden personelin MFA'sını sıfırlayabilir (kendi
+  hesabını değil); tüm oturumları kapanır.
+- Kilitlenme koruması: admin, kendi oturumu MFA'yı karşılamıyorken `admin` rolünü zorunlu
+  listeye ekleyemez. Zorunlu roldeki hesap MFA'yı kapatamaz.
+
+### 3. Kasa için yeniden kimlik doğrulama (step-up)
+
+- Şifre görüntülemek, son 5 dakika içinde yapılmış bir kimlik doğrulaması ister: yeni
+  giriş ya da `POST /auth/staff/step-up` (MFA'lı hesapta TOTP, MFA'sızda parola).
+  Açık bırakılmış bir oturum tek başına kasayı açmaz.
+- Kullanıcı başına görüntüleme sınırı (10 dakikada 30); aşım denetim kaydına yazılır.
+
+**Plandan ayrılan:** olağandışı görüntüleme hacminde yöneticilere bildirim **yapılmadı**
+— yalnızca sınır ve denetim kaydı var. Yerel parolası ve TOTP'si olmayan SSO kullanıcısı
+step-up için yeniden giriş yapar.
+
+### 4. Public erişim belirteçleri düz metin saklanmıyor
+
+- `tickets.access_token` yerine SHA-256 özeti (arama) + AES-256-GCM şifreli kopya
+  (e-postalardaki bağlantıyı yeniden üretmek için). Veritabanı ya da yedek sızıntısı,
+  şifreleme anahtarı olmadan çalışır talep bağlantıları vermez.
+- Geçiş otomatiktir: migration özeti hesaplar, uygulama ilk açılışta şifreli kopyayı
+  yazıp düz metni siler.
+- Public SSE kanalı belirteç yerine talep kimliğiyle anahtarlanır.
+
+### 5. Dağıtık hız sınırı
+
+Hız sınırı sayaçları Redis'te tutulur: yeniden başlatmada sıfırlanmaz, birden fazla
+backend kopyasında paylaşılır. Redis'e ulaşılamazsa istek reddedilmez (sayaç atlanır).
+
+### 6. Tedarik zinciri ve konteyner sertleştirmesi
+
+- Dependabot: npm (backend, frontend, backup-service), Dockerfile taban imajları ve
+  compose imajları da izlenir; küçük güncellemeler gruplanır.
+- Yayın kapısı: her imaj Grype ile taranır; **düzeltmesi yayınlanmış** yüksek/kritik açık
+  yayını durdurur.
+- Yayınlanan imajlar SBOM + derleme kanıtı taşır ve cosign ile anahtarsız imzalanır.
+- Compose: `no-new-privileges`, `cap_drop: ALL` + servis başına ölçülmüş en küçük yetki
+  kümesi, `pids_limit`. Frontend hiçbir yetki almaz.
+- Yerleşik proxy'de HSTS; her iki nginx'te `Permissions-Policy`; `X-XSS-Protection` kaldırıldı.
+
+**Plandan ayrılan:** tarayıcı olarak Trivy yerine Grype seçildi (aksiyonu daha etkin
+bakılıyor). `read_only` kök dosya sistemi ve bellek sınırı
+uygulanmadı: ilki giriş betiklerinin yeniden yazılmasını, ikincisi kuruluma özgü boyutlandırma ister.
+
+---
+
 ## Sürekli operasyon
 
 - Yedek almanın yanında geri yükleme tatbikatını da periyodik çalıştır (v1.2 ile otomatikleşir).
 - Retention işini izle (`db:retention:check`) ve onaylı bakım penceresinde uygula.
 - İnternete açık kurulumlarda erişim kontrolü ve `ENABLE_API_DOCS=false` zorunlu kabul et.
 
-## v1.4 adayları (zamanlanmadı)
+## v1.5 adayları (zamanlanmadı)
 
-v1.3.x sonrasında bilinçli olarak açık bırakıldı; hiçbiri zamanlanmadı:
+Hiçbiri zamanlanmadı. İlk grup v1.4 güvenlik incelemesinden kalanlar:
+
+- **Yüklenen dosyalarda zararlı yazılım taraması:** opsiyonel ClamAV profili; bugün
+  yalnızca MIME + magic-byte denetimi var.
+- **KVKK/GDPR araçları:** talep sahibinin e-postasına göre veri dışa aktarma ve
+  anonimleştirme; saklama politikası bugün yalnızca ekleri ve denetim kaydını kapsar.
+- **Personel parola sıfırlama (e-posta ile):** bugün yalnızca admin sıfırlar.
+- **API anahtarları:** entegrasyonlar için kapsamı sınırlı, iptal edilebilir belirteç.
+- **WebAuthn / passkey** ikinci faktör olarak.
+- **Yeni cihazdan giriş bildirimi** ve olağandışı kasa görüntüleme hacminde yönetici uyarısı.
+- **Kasa anahtar sürümleme** (`kid`): kesintisiz, kademeli anahtar döndürme.
+- **Public formda CAPTCHA / proof-of-work** (internete açık kurulumlar için, opsiyonel).
+- **Denetim zinciri başının otomatik dış çapası** (ör. yedek hedefine yazma).
+- **Konteynerlerde `read_only` kök dosya sistemi ve bellek sınırları.**
+- **Otomasyon kuralları:** kategori/anahtar kelimeye göre otomatik atama, öncelik, etiket.
+- **Ticket'sız webhook olayları** (v1.2'de ertelendi): görev hatası, yedek başarısızlığı.
+
+v1.3.x sonrasında açık bırakılanlar:
 
 - **Durum geçiş workflow'u** (v1.3 opsiyonel maddesi): şirket başına izinli geçiş
   tanımı; bugün tüm geçişler serbesttir.

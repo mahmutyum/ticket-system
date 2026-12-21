@@ -321,6 +321,26 @@ Ticket distribution, staff performance, category breakdown, overview, SLA trends
 Add/edit/delete staff, assign roles and set **company scope**. All actions are written to the
 audit log.
 
+#### MFA enforcement and reset (v1.4)
+
+- **SSO / Directory → Roles that require MFA:** accounts in the selected roles cannot
+  reach the rest of the panel until they set up MFA; at sign-in they are sent straight to
+  the setup on the Account page. For OIDC/SAML sign-ins the second factor is delegated to
+  the identity provider. You cannot make the `admin` role mandatory while your own account
+  has no MFA (lockout guard) — set up your own MFA first.
+- **Recovery codes:** enabling MFA shows 10 single-use codes **once**. Without the phone,
+  use the "use a recovery code" link on the sign-in screen. They can be regenerated on the
+  Account page (the old ones stop working).
+- **MFA reset:** the shield icon in the list, for a staff member who lost both phone and
+  codes. The MFA setup and codes are removed and all of that member's sessions closed. It
+  cannot be used on your own account.
+
+### Audit log — `/staff/audit-log` (v1.4, `admin` only)
+
+Who did what and when: sign-ins, vault reveals, permission and settings changes. Filter by
+type, action, actor and date; export to CSV. "Verify chain" checks whether records were
+altered directly in the database — details: [operations.md](operations.md#audit-log-v14).
+
 #### SSO / Directory — identity providers
 
 **OpenID Connect** (Entra ID, Keycloak, Google Workspace…), **SAML 2.0** (ADFS etc.) and
@@ -399,6 +419,10 @@ because the passwords must be viewable again; instead they are encrypted with **
 - Clicking "Göster" (Reveal) decrypts the password on the server, it is automatically hidden on
   screen after a few seconds and **every reveal is written to the audit log**.
 - Copy to clipboard, search and filtering are supported.
+- **Re-authentication (v1.4):** revealing or copying a password requires an authentication
+  within the last 5 minutes. If it has expired a dialog opens: an account with MFA enters
+  its authenticator code, one without enters its password; the action then continues.
+  Each user can reveal at most 30 passwords per 10 minutes.
 
 > **Critical:** The encryption key lives in the `CREDENTIALS_ENC_KEY` environment variable and is
 > **not stored** in the database. If you lose or change the key, every record in the vault becomes

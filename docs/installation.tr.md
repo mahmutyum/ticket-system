@@ -177,20 +177,41 @@ zorunludur; ayrıntı: [operasyon](operations.tr.md).
 Release hattı çok mimarili (amd64/arm64) imajları
 [GHCR'a](https://github.com/mahmutyum/ticket-system/pkgs/container/ticket-system-backend) yayınlar:
 `ticket-system-backend`, `ticket-system-frontend`, `ticket-system-backup`,
-`ticket-system-proxy`. Etiket şeması: `:1.3.2` (kesin), `:1.3` (minor'un en güncel patch'i),
+`ticket-system-proxy`. Etiket şeması: `:1.4.0` (kesin), `:1.4` (minor'un en güncel patch'i),
 `:latest`.
 
 ```bash
 mkdir ticket-system && cd ticket-system   # yalnızca .env + compose dosyası yeterli
 cp /yol/.env.example .env                 # ya da repodan indirin
 ./scripts/check-production-env.sh .env    # repodan (klon veya ham indirme)
-VERSION=1.3.2 docker compose -f docker-compose.hub.yml up -d
+VERSION=1.4.0 docker compose -f docker-compose.hub.yml up -d
 ```
 
 `VERSION`'u tam sürüme sabitlemek güncellemeyi açık hale getirir: release notlarını
 okuduktan sonra elle yükseltin — otomatik güncelleme bilinçli olarak yoktur
 (migration'lar yalnızca ileri sarar). Güncelleme: `docker compose -f docker-compose.hub.yml pull
 && docker compose -f docker-compose.hub.yml up -d`.
+
+#### İmaj doğrulama (v1.4+)
+
+v1.4'ten itibaren yayınlanan imajlar [cosign](https://docs.sigstore.dev/) ile anahtarsız
+imzalanır ve SBOM + derleme kanıtı taşır. İmajın bu deponun sürüm hattında derlendiğini
+çekmeden önce doğrulayabilirsiniz:
+
+```bash
+cosign verify ghcr.io/mahmutyum/ticket-system-backend:1.4.0 \
+  --certificate-identity-regexp '^https://github.com/mahmutyum/ticket-system/\.github/workflows/release\.yml@refs/tags/v' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+v1.3.2 ve öncesindeki imajlar imzasızdır; doğrulama onlarda başarısız olur.
+
+#### Konteyner sertleştirmesi (v1.4+)
+
+Compose dosyaları her servisi `no-new-privileges`, `cap_drop: ALL` ve yalnızca açılış
+hazırlığının gerektirdiği yetkilerle başlatır. Kendi `docker-compose.override.yml`
+dosyanızla servislere kök yetkisi isteyen bir hazırlık adımı eklediyseniz (ör. farklı
+sahiplikte bir volume) ilgili servise `cap_add` ile gereken yetkiyi ekleyin.
 
 ### Seçenek B — kaynaktan derleme
 
