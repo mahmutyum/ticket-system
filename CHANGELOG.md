@@ -8,6 +8,97 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 _Planned work is tracked in [docs/roadmap.md](docs/roadmap.md)._
 
+## [1.4.0] - 2026-12-21
+
+Security and auditability: the audit log becomes readable and
+tamper-evident, MFA can be enforced per role and recovered from, the vault asks for a
+fresh authentication, public access tokens leave the database as plaintext, and the
+containers and the release pipeline are hardened.
+
+### Upgrade notes
+- **Database migration** `20261222100000_v1_4_security` runs at container start. It is
+  forward-only — take a backup first. Existing tickets keep working: the migration
+  computes the token hashes, and the backend encrypts the stored links and clears the old
+  plaintext column on its first start (idempotent; the start takes longer once on large
+  installations).
+- **Rebuild or re-pull all images.** The compose files now drop all Linux capabilities and
+  add back only what each service's startup needs; an image older than the compose file
+  is not a tested combination. If you extend a service through an override file with a
+  step that needs root privileges, add the capability with `cap_add`.
+- **Rate limiting moves to Redis.** Counters now survive a backend restart and are shared
+  between replicas; no configuration is needed.
+- **API changes** (only relevant for custom clients): `POST /auth/staff/mfa/enable` now
+  returns `{ recoveryCodes }` and invalidates the current access token (refresh
+  afterwards); `GET /credentials/:id/reveal` can answer `403 { code: "step_up_required" }`
+  and `429`; any authenticated route can answer `403 { code: "mfa_setup_required" }` when
+  an admin has made MFA mandatory for the role; the public SSE channel is keyed by ticket
+  id. The `PUT /auth/sso/admin/settings` body gained `mfaRequiredRoles` — send both fields.
+- **New optional variable** `AUDIT_RETENTION_DAYS` (default `0` = keep forever).
+- Audit records written before this version are not part of the hash chain; the
+  verification reports them as "unsealed", which is not an error.
+
+### Added
+- **Audit log viewer** at `/staff/audit-log` (`admin`): filters, pagination, CSV export.
+- **Tamper-evident audit log:** records are chained with HMAC-SHA256; "Verify chain"
+  reports the first altered or missing record. Optional retention that prunes from the
+  start of the chain and stays verifiable.
+- **MFA enforcement per role**, with a lockout guard, plus **recovery codes** (10
+  single-use codes), code regeneration, MFA disable from the Account page, and an admin
+  **MFA reset** for staff who lost their device.
+- **Step-up authentication for the vault:** revealing a password requires an
+  authentication within the last 5 minutes; per-user reveal cap of 30 per 10 minutes.
+- **Signed images:** published images carry an SBOM and build provenance and are keylessly
+  signed with cosign; every image is scanned with Grype before a release and a fixable
+  high/critical vulnerability stops it.
+- Dependabot now also tracks npm packages, Dockerfile base images and compose images.
+
+### Changed
+- **Public access tokens are no longer stored in plaintext:** a SHA-256 hash for lookup
+  plus an AES-256-GCM encrypted copy for rebuilding links. `db:rotate-credentials-key`
+  re-encrypts them along with the audit chain key.
+- **Container hardening:** `no-new-privileges`, `cap_drop: ALL` with a measured minimal
+  capability set per service, and `pids_limit` in both compose files.
+- The built-in proxy sends `Strict-Transport-Security`; both nginx configs send
+  `Permissions-Policy`.
+
+### Security
+Hardening from a code review after v1.3.2 (details in the commit history):
+- **Authentication and sessions:** MFA login is protected against brute force and code
+  replay, and LDAP sign-in asks for TOTP too; enabling MFA requires the password; refresh
+  tokens have an absolute lifetime and reuse detection; an admin password reset drops
+  existing access tokens; the login lockout is per IP (a third party can no longer lock
+  an account for everyone); account takeover through SSO e-mail matching and login CSRF
+  in the SSO flow are closed; staff e-mails are normalised to lower case.
+- **Company scope:** the staff list, ticket and task assignees, category parents,
+  on-site locations and portal ticket fields are bound to the company they belong to;
+  global templates and canned responses are writable by `admin` only.
+- **Public portal:** `/public/track` e-mails the link instead of returning the token;
+  unauthenticated uploads and ticket creation have per-ticket and per-recipient limits;
+  closed and merged tickets reject public replies; the public history no longer shows
+  parent ticket numbers or asset tags; the unused `POST /auth/lookup` is removed.
+- **Mail and integrations:** forged-`From` reply injection and mail loops are blocked, a
+  ReDoS in the inbound HTML conversion is fixed, STARTTLS is required for SMTP/IMAP and
+  unencrypted LDAP is refused in production; webhook and OIDC requests pin DNS and the
+  SSRF guard covers IPv6 notations; Teams/Slack messages escape user text.
+- **Platform:** the backend refuses to start in production with the placeholder secrets
+  of `.env.example`; `X-Forwarded-For` spoofing no longer bypasses rate limits; SSE
+  tickets are consumed atomically; multipart requests are limited to one file; AES-GCM
+  decryption pins tag and IV length; key rotation covers every encrypted column in one
+  transaction; backend, frontend and backup worker run as non-root; the TLS private key
+  baked into the proxy image is removed; workflow permissions are narrowed and actions
+  pinned to commit SHAs.
+
+### Removed
+- The obsolete `X-XSS-Protection` header on the built-in proxy.
+
+### Fixed
+- **The production backend image did not start** since the container switched to the
+  non-root `node` user (unreleased, after v1.3.2): the Prisma schema engine was not in
+  the image and could not be downloaded at start (`Can't write to @prisma/engines`). It
+  is now installed at build time.
+- CSV exports in Reports download through the authenticated client.
+- The backup retention policy is applied on remote targets as well.
+
 ## [1.3.2] - 2026-11-21
 
 Dependency maintenance across both apps — every minor/major worth taking (Prisma 7,
@@ -358,7 +449,8 @@ First tagged release. A production-ready, multi-tenant internal IT helpdesk.
 - Dockerized (Compose), versioned Prisma migrations, real PostgreSQL + Redis integration
   tests, backend + frontend test suites, and OpenAPI request/response contracts.
 
-[Unreleased]: https://github.com/mahmutyum/ticket-system/compare/v1.3.2...HEAD
+[Unreleased]: https://github.com/mahmutyum/ticket-system/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/mahmutyum/ticket-system/compare/v1.3.2...v1.4.0
 [1.3.2]: https://github.com/mahmutyum/ticket-system/compare/v1.3.1...v1.3.2
 [1.3.1]: https://github.com/mahmutyum/ticket-system/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/mahmutyum/ticket-system/compare/v1.2.0...v1.3.0

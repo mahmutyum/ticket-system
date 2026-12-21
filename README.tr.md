@@ -5,7 +5,7 @@
 **Şirket içi IT destek için, Docker ile kurulan çok şirketli ticket sistemi.**
 Talep edenler için şifresiz public portal · IT ekibi için rollü yönetim paneli · **Türkçe / İngilizce çift dil.**
 
-[![Version](https://img.shields.io/badge/version-1.3.2-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.4.0-blue.svg)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 ![Stack](https://img.shields.io/badge/stack-Fastify%20%2B%20React%20%2B%20Postgres-blue)
 ![i18n](https://img.shields.io/badge/i18n-TR%20%2F%20EN-green)
@@ -117,7 +117,7 @@ docker compose exec backend npm run db:seed:demo     # 36 talep, 24 görev, kasa
 Arayüz **http://localhost:1111** · API dokümanı **http://localhost:4000/docs**
 
 > **Klonlamadan, hazır imajlarla mı?** Release hattı çok mimarili imajları GHCR'a
-> yayınlar (`ghcr.io/mahmutyum/ticket-system-*`): `VERSION=1.3.2 docker compose -f docker-compose.hub.yml up -d`.
+> yayınlar (`ghcr.io/mahmutyum/ticket-system-*`): `VERSION=1.4.0 docker compose -f docker-compose.hub.yml up -d`.
 > Ayrıntı: [docs/installation.tr.md](docs/installation.tr.md).
 
 ### Örnek giriş (seed)

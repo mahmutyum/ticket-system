@@ -5,7 +5,7 @@
 **A dockerized, multi-tenant ticket system for internal IT support.**
 Passwordless public portal for requesters · role-based admin panel for the IT team · **Turkish / English bilingual.**
 
-[![Version](https://img.shields.io/badge/version-1.3.2-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.4.0-blue.svg)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 ![Stack](https://img.shields.io/badge/stack-Fastify%20%2B%20React%20%2B%20Postgres-blue)
 ![i18n](https://img.shields.io/badge/i18n-TR%20%2F%20EN-green)
@@ -117,7 +117,7 @@ docker compose exec backend npm run db:seed:demo     # 36 tickets, 24 tasks, vau
 UI at **http://localhost:1111** · API docs at **http://localhost:4000/docs**
 
 > **No clone, prebuilt images?** The release pipeline publishes multi-arch images to
-> GHCR (`ghcr.io/mahmutyum/ticket-system-*`): `VERSION=1.3.2 docker compose -f docker-compose.hub.yml up -d`.
+> GHCR (`ghcr.io/mahmutyum/ticket-system-*`): `VERSION=1.4.0 docker compose -f docker-compose.hub.yml up -d`.
 > Details: [docs/installation.md](docs/installation.md).
 
 ### Sample logins (seed)
