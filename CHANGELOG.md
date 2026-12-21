@@ -49,7 +49,9 @@ containers and the release pipeline are hardened.
   authentication within the last 5 minutes; per-user reveal cap of 30 per 10 minutes.
 - **Signed images:** published images carry an SBOM and build provenance and are keylessly
   signed with cosign; every image is scanned with Grype before a release and a fixable
-  high/critical vulnerability stops it.
+  high/critical vulnerability stops it. Two documented exceptions
+  (`.grype.yaml`): the npm CLI bundled in the Node base image, and one `golang.org/x/net`
+  advisory in the rclone 1.76.1 binary — neither has an upstream release with the fix yet.
 - Dependabot now also tracks npm packages, Dockerfile base images and compose images.
 
 ### Changed
@@ -58,6 +60,11 @@ containers and the release pipeline are hardened.
   re-encrypts them along with the audit chain key.
 - **Container hardening:** `no-new-privileges`, `cap_drop: ALL` with a measured minimal
   capability set per service, and `pids_limit` in both compose files.
+- **Images pick up OS security updates at build time** (`apk upgrade`). The backup image
+  moved from the frozen Alpine 3.22 base (outdated Node, OpenSSL and rclone) to the
+  current one; the PostgreSQL 16 client tools come from the official `postgres:16`
+  image, rclone (1.76.1) from the official rclone image, `age` (1.4.0) is built from
+  source with a current Go toolchain, and npm is removed from it.
 - The built-in proxy sends `Strict-Transport-Security`; both nginx configs send
   `Permissions-Policy`.
 

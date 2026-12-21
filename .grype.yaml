@@ -1,0 +1,19 @@
+# Grype tarama istisnaları (CI: .github/workflows/ci.yml "docker" işi).
+#
+# Node taban imajı npm CLI'ını kendi bağımlılıklarıyla birlikte getirir. Bu paketler
+# uygulamanın bağımlılığı değildir (package-lock.json'da yoktur) ve güncel npm
+# sürümü de aynı sürümleri gömer — bizim tarafımızda uygulanabilecek bir düzeltme yok.
+# Backend imajında npm, belgelenmiş bakım komutları (npm run db:*, npx prisma) için
+# kalır; çalışma anında dışarıdan paket indirmez. Uygulama bağımlılıkları ve işletim
+# sistemi paketleri bu istisnanın DIŞINDADIR.
+ignore:
+  - package:
+      location: "/usr/local/lib/node_modules/npm/**"
+  # GEÇİCİ — rclone 1.76.1 (yayınlanmış en güncel sürüm) golang.org/x/net v0.62.0 ile
+  # derlenmiş; düzeltme x/net 0.64.0'da. Resmi ikiliyi kendi yamamızla yeniden derlemek
+  # yerine sonraki rclone sürümü beklenir: backup-service/Dockerfile'daki rclone sürümü
+  # yükseltildiğinde bu kural SİLİNİR. Kural yalnızca bu açık + bu paket + bu ikili içindir.
+  - vulnerability: GO-2026-7051
+    package:
+      name: golang.org/x/net
+      location: "/usr/local/bin/rclone"

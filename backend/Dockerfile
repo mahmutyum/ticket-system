@@ -41,7 +41,10 @@ COPY --from=builder /app/prisma.config.ts ./
 # uygulamada bir kod yürütme açığı konteynerde root, yazılabilir /app ve
 # imaj dosyaları demek olmasın. Uygulama dosyaları root'a ait ve salt okunur
 # kalır; node yalnızca uploads'a yazar.
-RUN apk add --no-cache su-exec \
+# apk upgrade: taban imaj yayınlandıktan sonra çıkan Alpine güvenlik düzeltmeleri
+# (CI'daki Grype kapısı düzeltmesi yayınlanmış yüksek/kritik açıkta durur).
+RUN apk upgrade --no-cache \
+ && apk add --no-cache su-exec \
  && mkdir -p /app/uploads && chown node:node /app/uploads
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 
