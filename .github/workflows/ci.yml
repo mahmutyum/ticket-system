@@ -210,18 +210,39 @@ jobs:
           SMTP_FROM: integration@example.com
         run: npm run test:integration
 
+  # Her imaj derlenir ve bilinen açıklara karşı taranır (v1.4). release.yml bu
+  # workflow'u çağırdığı için tarama bir yayın kapısıdır: DÜZELTMESİ YAYINLANMIŞ
+  # yüksek/kritik bir açık taşıyan imaj GHCR'a çıkmaz (çözüm çoğunlukla taban
+  # imajı ya da bağımlılığı yükseltmektir). Düzeltmesi olmayan bulgular kapıyı
+  # kapatmaz — yapılabilecek bir şey yokken yayını durdurmak yalnızca gürültüdür.
   docker:
-    name: Docker imajları derleniyor mu
+    name: Docker imajı derleme + açık taraması ( ${{ matrix.component }} )
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - component: backend
+            context: backend
+          - component: frontend
+            context: frontend
+          - component: backup
+            context: backup-service
+          - component: proxy
+            context: nginx
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - name: Backend imajı
-        run: docker build -f backend/Dockerfile backend
-      - name: Frontend imajı
-        run: docker build -f frontend/Dockerfile frontend
-      - name: Backup servisi imajı
-        run: docker build -f backup-service/Dockerfile backup-service
-      - name: Nginx proxy imajı
-        run: docker build -f nginx/Dockerfile nginx
+      - name: İmajı derle
+        env:
+          CONTEXT: ${{ matrix.context }}
+        run: docker build -t "scan-target:ci" -f "$CONTEXT/Dockerfile" "$CONTEXT"
+      - name: Açık taraması (Grype)
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        with:
+          image: scan-target:ci
+          severity-cutoff: high
+          only-fixed: true
+          fail-build: true
+          output-format: table

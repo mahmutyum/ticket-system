@@ -6,6 +6,8 @@ name: Release
 #        ghcr.io/mahmutyum/ticket-system-{backend,frontend,backup,proxy}
 #      Etiketler: :X.Y.Z + :X.Y; kararlı semver etiketlerine :latest de eklenir
 #      (pre-release etiketlerine — örn. v1.3.2-rc.1 — latest YAZILMAZ).
+#      Her imaj SBOM + derleme kanıtı (provenance) taşır ve cosign ile anahtarsız
+#      imzalanır (v1.4) — doğrulama komutu: docs/installation.md "İmaj doğrulama".
 #   3. git-cliff ile üretilen notlarla GitHub Release oluşturulur.
 # CHANGELOG.md etiketten ÖNCE elle güncellenir: scripts/release-changelog.sh v1.3.2
 #
@@ -39,7 +41,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      packages: write   # GHCR imaj yayını
+      packages: write   # GHCR imaj yayını + imza
+      id-token: write   # cosign anahtarsız imza: GitHub OIDC kimliği (uzun ömürlü anahtar yok)
     strategy:
       matrix:
         include:
@@ -80,6 +83,7 @@ jobs:
             type=semver,pattern={{major.minor}}
 
       - name: İmajı derle ve yayınla ( ${{ matrix.component }} )
+        id: build
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: ${{ matrix.context }}
@@ -90,6 +94,20 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha,scope=${{ matrix.component }}
           cache-to: type=gha,scope=${{ matrix.component }},mode=max
+          # İmajın içinde ne olduğu (SBOM) ve hangi commit'ten, hangi iş akışıyla
+          # derlendiği (provenance) imajla birlikte kayıt defterine yazılır.
+          sbom: true
+          provenance: mode=max
+
+      # Anahtarsız imza: imza bu iş akışının OIDC kimliğine bağlanır. Etiket değil
+      # ÖZET (digest) imzalanır — etiket sonradan başka bir imaja taşınsa bile imza
+      # yalnızca burada derlenen içeriği doğrular.
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: İmajı imzala ( ${{ matrix.component }} )
+        env:
+          IMAGE: ghcr.io/${{ github.repository }}-${{ matrix.component }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: cosign sign --yes "${IMAGE}@${DIGEST}"
 
   release:
     name: GitHub Release

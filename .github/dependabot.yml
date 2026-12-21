@@ -1,9 +1,44 @@
 # Aksiyonlar commit SHA'sına sabitlidir (etiketler taşınabilir; taşınan bir etiket
 # yazma yetkili iş akışında keyfi kod çalıştırırdı). Dependabot sabitlenmiş
 # SHA'ları yeni sürümlere günceller — yorumdaki sürüm etiketini de yeniler.
+#
+# v1.4: uygulama bağımlılıkları ve taban imajları da izlenir. Küçük/yama
+# güncellemeleri ekosistem başına TEK PR'da gruplanır (haftada onlarca PR yerine
+# birkaç tane); major güncellemeler ayrı PR olarak gelir ve bilinçli incelenir.
+# Güvenlik güncellemeleri bu takvimden bağımsızdır: depo ayarlarında "Dependabot
+# security updates" açıksa açık yayınlanır yayınlanmaz PR açılır.
 version: 2
 updates:
   - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+
+  - package-ecosystem: npm
+    directories:
+      - /backend
+      - /frontend
+      - /backup-service
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      minor-and-patch:
+        update-types:
+          - minor
+          - patch
+
+  - package-ecosystem: docker
+    directories:
+      - /backend
+      - /frontend
+      - /backup-service
+      - /nginx
+    schedule:
+      interval: weekly
+
+  # postgres / redis / pgadmin imaj etiketleri
+  - package-ecosystem: docker-compose
     directory: /
     schedule:
       interval: monthly
