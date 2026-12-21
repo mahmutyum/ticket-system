@@ -2,12 +2,14 @@
  * CREDENTIALS_ENC_KEY rotasyonu.
  *
  * `CREDENTIALS_ENC_KEY` ile şifrelenmiş TÜM sütunları eski anahtarla çözer, yeni
- * anahtarla yeniden şifreler. Şifrelenen alanlar (tek doğruluk kaynağı burasıdır —
- * yeni bir şifreli sütun eklendiğinde bu listeye de eklenmeli):
- *   - credential_entries.password_enc  (zorunlu)
- *   - credential_entries.notes_enc     (opsiyonel)
- *   - staff.mfa_secret_enc             (opsiyonel — MFA kurmuş personel)
- *   - company_smtp.pass                (yalnızca şifreliyse; düz metin dokunulmaz)
+ * anahtarla yeniden şifreler. Şifrelenen alanların tek doğruluk kaynağı aşağıdaki
+ * `ENCRYPTED_FIELDS` listesidir; `tests/utils/rotate-key-coverage.test.ts` şemadaki
+ * her `*Enc` alanının listede olduğunu doğrular (eskiden liste elle tutuluyordu ve
+ * webhook, SSO, posta kutusu ve yedek hedefi sırları atlanıyordu: rotasyondan sonra
+ * bunlar çözülemez hâle geliyor, eski anahtar da onlar için geçerli kalıyordu).
+ *
+ * Tüm güncellemeler TEK transaction'dadır: bir kayıt çözülemezse (yanlış eski
+ * anahtar, bozuk veri) hiçbir şey yazılmaz — yarı döndürülmüş bir veritabanı olmaz.
  *
  * Neden ayrı bir script: `utils/crypto.ts` anahtarı tek bir env'den (getKey) okur,
  * yani aynı anda iki anahtar tutamaz. Burada çöz/şifrele fonksiyonları anahtarı
@@ -29,6 +31,7 @@
  *   5) Bir kayıt "reveal" edip doğrula.
  */
 import crypto from 'node:crypto';
+import { pathToFileURL } from 'node:url';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../../src/generated/prisma/client.js';
 
@@ -78,6 +81,25 @@ function reencrypt(oldKey: Buffer, newKey: Buffer, payload: string): string {
   return encryptWith(newKey, decryptWith(oldKey, payload));
 }
 
+/**
+ * Şifreli alanlar. `plaintextAllowed`: eski kurulumlarda düz metin olabilir
+ * (yalnızca şifreli görünenler döndürülür; düz metin ayrı migration'a aittir).
+ */
+export const ENCRYPTED_FIELDS: ReadonlyArray<{ model: string; fields: string[]; plaintextAllowed?: boolean }> = [
+  { model: 'credentialEntry', fields: ['passwordEnc', 'notesEnc'] },
+  { model: 'staff', fields: ['mfaSecretEnc'] },
+  { model: 'companySmtp', fields: ['pass'], plaintextAllowed: true },
+  { model: 'companyMailbox', fields: ['secretEnc', 'refreshTokenEnc'] },
+  { model: 'identityProvider', fields: ['secretEnc'] },
+  { model: 'webhook', fields: ['urlEnc', 'secretEnc'] },
+  { model: 'backupTarget', fields: ['configEnc'] },
+];
+
+type Delegate = {
+  findMany(args: unknown): Promise<Array<Record<string, string | null>>>;
+  update(args: unknown): Promise<unknown>;
+};
+
 async function main() {
   const commit = process.argv.includes('--commit');
   const oldKey = keyFromEnv('CREDENTIALS_ENC_KEY_OLD');
@@ -91,58 +113,49 @@ async function main() {
   const prisma = new PrismaClient({
     adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL! }),
   });
-  const stats = { credentials: 0, notes: 0, mfa: 0, smtp: 0, skipped: 0 };
+  const stats: Record<string, number> = {};
+  let skippedPlaintext = 0;
 
   try {
-    // --- credential_entries ---
-    const entries = await prisma.credentialEntry.findMany({
-      select: { id: true, passwordEnc: true, notesEnc: true },
-    });
-    for (const e of entries) {
-      const data: { passwordEnc?: string; notesEnc?: string } = {};
-      data.passwordEnc = reencrypt(oldKey, newKey, e.passwordEnc);
-      stats.credentials++;
-      if (e.notesEnc) {
-        data.notesEnc = reencrypt(oldKey, newKey, e.notesEnc);
-        stats.notes++;
+    await prisma.$transaction(async (tx) => {
+      for (const spec of ENCRYPTED_FIELDS) {
+        const delegate = (tx as unknown as Record<string, Delegate>)[spec.model];
+        const select = Object.fromEntries([['id', true], ...spec.fields.map((f) => [f, true])]);
+        const rows = await delegate.findMany({ select });
+        for (const row of rows) {
+          const data: Record<string, string> = {};
+          for (const field of spec.fields) {
+            const value = row[field];
+            if (!value) continue;
+            if (spec.plaintextAllowed && !looksEncrypted(value)) {
+              skippedPlaintext++;
+              continue;
+            }
+            // Çözülemezse (yanlış eski anahtar / bozuk veri) hata fırlar ve
+            // transaction'ın TAMAMI geri alınır.
+            data[field] = reencrypt(oldKey, newKey, value);
+            const key = `${spec.model}.${field}`;
+            stats[key] = (stats[key] ?? 0) + 1;
+          }
+          if (commit && Object.keys(data).length) {
+            await delegate.update({ where: { id: row.id }, data });
+          }
+        }
       }
-      if (commit) await prisma.credentialEntry.update({ where: { id: e.id }, data });
-    }
-
-    // --- staff.mfaSecretEnc ---
-    const staffWithMfa = await prisma.staff.findMany({
-      where: { mfaSecretEnc: { not: null } },
-      select: { id: true, mfaSecretEnc: true },
-    });
-    for (const s of staffWithMfa) {
-      const next = reencrypt(oldKey, newKey, s.mfaSecretEnc!);
-      stats.mfa++;
-      if (commit) await prisma.staff.update({ where: { id: s.id }, data: { mfaSecretEnc: next } });
-    }
-
-    // --- company_smtp.pass (yalnızca şifreli olanlar; düz metin ayrı migration'a ait) ---
-    const smtps = await prisma.companySmtp.findMany({ select: { id: true, pass: true } });
-    for (const smtp of smtps) {
-      if (!looksEncrypted(smtp.pass)) {
-        stats.skipped++;
-        continue;
-      }
-      const next = reencrypt(oldKey, newKey, smtp.pass);
-      stats.smtp++;
-      if (commit) await prisma.companySmtp.update({ where: { id: smtp.id }, data: { pass: next } });
-    }
+    }, { timeout: 10 * 60_000, maxWait: 30_000 });
 
     console.log(commit ? '✔ Rotasyon UYGULANDI' : '🔎 KURU ÇALIŞMA (yazılmadı) — --commit ile uygula');
-    console.log(
-      `  credentials: ${stats.credentials}, notes: ${stats.notes}, mfa: ${stats.mfa}, ` +
-      `smtp(şifreli): ${stats.smtp}, smtp(düz metin, atlandı): ${stats.skipped}`,
-    );
+    for (const [key, count] of Object.entries(stats)) console.log(`  ${key}: ${count}`);
+    console.log(`  düz metin (atlandı, önce db:encrypt-smtp): ${skippedPlaintext}`);
   } finally {
     await prisma.$disconnect();
   }
 }
 
-main().catch((err) => {
-  console.error('Rotasyon başarısız:', err instanceof Error ? err.message : err);
-  process.exit(1);
-});
+// Yalnızca doğrudan çalıştırıldığında (testler ENCRYPTED_FIELDS'i içe aktarır).
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+  main().catch((err) => {
+    console.error('Rotasyon başarısız:', err instanceof Error ? err.message : err);
+    process.exit(1);
+  });
+}

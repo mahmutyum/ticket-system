@@ -26,6 +26,7 @@
     "typecheck": "tsc --noEmit",
     "typecheck:tests": "tsc -p tsconfig.test.json",
     "db:encrypt-smtp": "tsx prisma/scripts/encrypt-smtp-passwords.ts",
+    "db:rotate-credentials-key": "tsx prisma/scripts/rotate-credentials-key.ts",
     "db:retention:check": "tsx prisma/scripts/retention.ts",
     "db:retention:apply": "tsx prisma/scripts/retention.ts --apply",
     "lint": "eslint src tests",
