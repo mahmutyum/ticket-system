@@ -70,3 +70,15 @@ describe('looksEncrypted', () => {
     }
   });
 });
+
+describe('crypto util — GCM etiket uzunluğu', () => {
+  it('kısaltılmış auth tag ya da yanlış IV uzunluğu reddedilir', async () => {
+    const { encrypt, decrypt } = await import('../../src/utils/crypto.js');
+    const [iv, tag, data] = encrypt('gizli').split(':');
+    const shortTag = Buffer.from(tag, 'base64').subarray(0, 4).toString('base64');
+    expect(() => decrypt([iv, shortTag, data].join(':'))).toThrow('Geçersiz şifreli veri formatı');
+    const longIv = Buffer.concat([Buffer.from(iv, 'base64'), Buffer.alloc(4)]).toString('base64');
+    expect(() => decrypt([longIv, tag, data].join(':'))).toThrow('Geçersiz şifreli veri formatı');
+    expect(decrypt([iv, tag, data].join(':'))).toBe('gizli');
+  });
+});

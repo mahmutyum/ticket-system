@@ -63,8 +63,12 @@ function looksEncrypted(value: string): boolean {
 function decryptWith(key: Buffer, payload: string): string {
   const [ivB64, tagB64, dataB64] = payload.split(':');
   if (!ivB64 || !tagB64 || !dataB64) throw new Error('Geçersiz şifreli veri formatı');
-  const decipher = crypto.createDecipheriv(ALGO, key, Buffer.from(ivB64, 'base64'));
-  decipher.setAuthTag(Buffer.from(tagB64, 'base64'));
+  const iv = Buffer.from(ivB64, 'base64');
+  const tag = Buffer.from(tagB64, 'base64');
+  // Etiket/IV uzunluğu sabit (bkz. src/utils/crypto.ts): kısaltılmış etiket reddedilir.
+  if (iv.length !== 12 || tag.length !== 16) throw new Error('Geçersiz şifreli veri formatı');
+  const decipher = crypto.createDecipheriv(ALGO, key, iv, { authTagLength: 16 });
+  decipher.setAuthTag(tag);
   return Buffer.concat([decipher.update(Buffer.from(dataB64, 'base64')), decipher.final()]).toString('utf8');
 }
 
