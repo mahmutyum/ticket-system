@@ -68,6 +68,7 @@ function prismaWith(opts: { ticket?: Record<string, unknown> | null; recent?: nu
         : opts.ticket)),
     },
     company: { findUnique: vi.fn(async () => opts.company ?? { allowedDomains: [], isActive: true }) },
+    companySmtp: { findUnique: vi.fn(async () => ({ fromEmail: 'IT@Acme.com' })) },
     ticketWatcher: { findFirst: vi.fn(async ({ where }: { where: { email: string } }) => (where.email === 'cc@acme.com' ? { id: 'w1' } : null)) },
     attachment: {
       aggregate: vi.fn(async () => ({ _count: 0, _sum: { fileSize: 0 } })),
@@ -98,6 +99,13 @@ describe('processInboundMail — eşleştirme', () => {
     const result = await processInboundMail(prismaWith(), mailbox, mail({ fromEmail: 'saldirgan@evil.com' }), NOW, deps);
     expect(result).toEqual({ action: 'ignored', reason: 'no_match' });
     expect(addRequesterReply).not.toHaveBeenCalled();
+  });
+
+  it('sistemin kendi gönderici adresinden (şirket SMTP / SMTP_FROM) gelen ileti döngü yaratmaz', async () => {
+    expect(await processInboundMail(prismaWith(), mailbox, mail({ fromEmail: 'it@acme.com' }), NOW, deps))
+      .toEqual({ action: 'ignored', reason: 'own_address' });
+    expect(await processInboundMail(prismaWith(), mailbox, mail({ fromEmail: 'test@test.local' }), NOW, deps))
+      .toEqual({ action: 'ignored', reason: 'own_address' });
   });
 
   it('CC izleyicisi e-postayla yanıt verebilir; yazar olarak kaydedilir', async () => {
@@ -217,6 +225,7 @@ describe('runMailFetch', () => {
         count: vi.fn(async () => 0),
       },
       ticket: { findUnique: vi.fn(async () => null) },
+      companySmtp: { findUnique: vi.fn(async () => null) },
     } as unknown as PrismaClient;
     return { prisma, mailboxUpdate, inboundCreate };
   }

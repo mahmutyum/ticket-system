@@ -23,6 +23,12 @@ export interface ParsedMail {
 
 const TICKET_NUMBER = /\bTKT-\d{4}-\d{5,}\b/i;
 
+/** "Ad <adres>" ya da düz adresten küçük harfli e-posta adresini çıkarır. */
+export function senderAddress(from: string): string {
+  const m = /<([^>]+)>/.exec(from);
+  return (m ? m[1] : from).trim().toLowerCase();
+}
+
 /** Konudan ticket numarasını çıkarır (`Re: Talebinize Yanıt Eklendi - TKT-2026-00042`). */
 export function extractTicketNumber(subject: string): string | null {
   return TICKET_NUMBER.exec(subject)?.[0].toUpperCase() ?? null;
