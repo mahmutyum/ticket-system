@@ -10,6 +10,10 @@ import { emitTicketEvent } from '../../services/webhooks/emit.js';
 import { t } from '../../i18n/index.js';
 import { addRequesterReply, replyTicketSelect } from '../../services/ticket-intake.js';
 
+/** Talep sahibinin bir talebe yükleyebileceği dosya sayısı ve toplam boyutu. */
+const PUBLIC_ATTACHMENT_MAX_FILES = 20;
+const PUBLIC_ATTACHMENT_MAX_BYTES = 100 * 1024 * 1024;
+
 /**
  * Public takip linkinin süresi dolmuş mu?
  *
@@ -296,6 +300,18 @@ export const publicRoutes: FastifyPluginAsyncZod = async (app) => {
       return reply.status(400).send({ success: false, error: t(request, 'tickets.closed_ticket_no_attachment') });
     }
 
+    // Talep başına kota. Rate limit IP başınadır; access token'ı bilen (ya da log'dan
+    // alan) biri farklı IP'lerden sınırsız dosya yükleyip diski doldurabiliyordu.
+    const usage = await app.prisma.attachment.aggregate({
+      where: { ticketId: ticket.id, uploadedBy: ticket.createdByEmail },
+      _count: { _all: true },
+      _sum: { fileSize: true },
+    });
+    const usedBytes = usage._sum.fileSize ?? 0;
+    if (usage._count._all >= PUBLIC_ATTACHMENT_MAX_FILES || usedBytes >= PUBLIC_ATTACHMENT_MAX_BYTES) {
+      return reply.status(400).send({ success: false, error: t(request, 'tickets.attachment_quota_exceeded') });
+    }
+
     const file = await request.file();
     if (!file) {
       return reply.status(400).send({ success: false, error: t(request, 'tickets.file_required') });
@@ -312,6 +328,10 @@ export const publicRoutes: FastifyPluginAsyncZod = async (app) => {
       return reply.status(400).send({ success: false, error: t(request, 'tickets.file_content_mismatch') });
     }
 
+    if (usedBytes + buffer.length > PUBLIC_ATTACHMENT_MAX_BYTES) {
+      return reply.status(400).send({ success: false, error: t(request, 'tickets.attachment_quota_exceeded') });
+    }
+
     const saved = await saveFile(buffer, file.filename, ticket.id, file.mimetype);
 
     const attachment = await app.prisma.attachment.create({
@@ -324,6 +344,10 @@ export const publicRoutes: FastifyPluginAsyncZod = async (app) => {
         uploadedBy: ticket.createdByEmail,
       },
       select: { id: true, fileName: true, fileSize: true, createdAt: true },
+    });
+    // Personel tarafında iz kalsın: kimliksiz yükleme geçmişte görünür.
+    await app.prisma.ticketHistory.create({
+      data: { ticketId: ticket.id, action: 'attachment_added', newValue: saved.fileName, createdByEmail: ticket.createdByEmail },
     });
 
     reply.status(201).send({ success: true, data: attachment });
