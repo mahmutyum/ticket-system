@@ -8,8 +8,8 @@
   },
   "description": "Yedekleme servisi — BullMQ backup kuyruğunun işçisi; pg_dump + tar + rclone + age araçlarıyla çalışır.",
   "dependencies": {
-    "bullmq": "^6.7.8",
-    "ioredis": "^6.0.0",
+    "bullmq": "^6.7.16",
+    "ioredis": "^6.2.0",
     "pg": "^8.23.1"
   }
 }
