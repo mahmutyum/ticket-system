@@ -215,8 +215,10 @@ docker compose --profile proxy up -d --build
 
 Bu profil `nginx/conf.d/default.conf`'u kullanır: HTTP→HTTPS yönlendirme, TLS 1.2/1.3,
 rate limiting ve **RFC1918 özel ağlarla sınırlı IP whitelist** (dışarıdan gelen istek 403 alır).
-`server_name` ve VPN subnet'lerini kendi ortamına göre düzenle. `nginx/Dockerfile` build
-sırasında **self-signed** sertifika üretir — gerçek kurulumda kendi sertifikanla değiştir.
+`server_name` ve VPN subnet'lerini kendi ortamına göre düzenle. İmaja anahtar gömülmez:
+`/etc/nginx/ssl/cert.pem` + `key.pem` yoksa ilk açılışta bu kuruluma özgü **self-signed** çift
+üretilir (CN: `TLS_SELF_SIGNED_CN`) ve `proxy-ssl` volume'unda saklanır. Gerçek sertifika için
+bu volume yerine `cert.pem` ve `key.pem` içeren `./nginx/ssl:/etc/nginx/ssl:ro` gibi bir bağlama kullan.
 
 ---
 

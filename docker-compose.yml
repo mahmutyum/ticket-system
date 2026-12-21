@@ -129,6 +129,13 @@ services:
     ports:
       - "${NGINX_HTTP_PORT:-80}:80"
       - "${NGINX_HTTPS_PORT:-443}:443"
+    environment:
+      # Sertifika yoksa açılışta üretilen self-signed sertifikanın adı.
+      TLS_SELF_SIGNED_CN: ${TLS_SELF_SIGNED_CN:-localhost}
+    volumes:
+      # TLS çifti: ilk açılışta kuruluma özgü self-signed üretilip burada saklanır.
+      # Gerçek sertifika için: `./nginx/ssl:/etc/nginx/ssl:ro` (cert.pem + key.pem).
+      - proxy-ssl:/etc/nginx/ssl
     depends_on:
       frontend:
         condition: service_healthy
@@ -176,6 +183,7 @@ volumes:
   redisdata:
   uploads:
   backups:
+  proxy-ssl:
 
 networks:
   app-network:

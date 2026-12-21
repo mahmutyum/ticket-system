@@ -218,8 +218,10 @@ docker compose --profile proxy up -d --build
 This profile uses `nginx/conf.d/default.conf`: HTTP→HTTPS redirect, TLS 1.2/1.3,
 rate limiting and an **IP whitelist restricted to RFC1918 private networks** (requests
 from outside get a 403). Adjust `server_name` and the VPN subnets to your environment.
-`nginx/Dockerfile` generates a **self-signed** certificate during build — replace it with
-your own certificate in a real deployment.
+No key is baked into the image: if `/etc/nginx/ssl/cert.pem` + `key.pem` are missing, a
+**self-signed** pair unique to this installation is generated on first start (CN from
+`TLS_SELF_SIGNED_CN`) and kept in the `proxy-ssl` volume. For a real certificate, replace that
+volume with a bind mount such as `./nginx/ssl:/etc/nginx/ssl:ro` containing `cert.pem` and `key.pem`.
 
 ---
 
