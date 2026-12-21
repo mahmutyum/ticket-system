@@ -90,6 +90,18 @@ function detailLine(payload: WebhookPayload): string {
   }
 }
 
+/**
+ * Adaptive Card'da markdown İŞLENMEYEN metin: RichTextBlock içindeki TextRun.
+ *
+ * TextBlock ve FactSet değerleri markdown işler. Konu, yanıt alıntısı ve puan
+ * yorumu kimliksiz talep sahibinden gelir: `[Parolanızı sıfırlayın](https://kotu.tld)`
+ * yazan biri, şirket IT kanalında IT sisteminin kartı içinde tıklanabilir bir
+ * oltalama bağlantısı gösterebiliyordu.
+ */
+function plainRuns(...runs: Array<{ text: string; weight?: 'Bolder'; isSubtle?: boolean }>) {
+  return { type: 'RichTextBlock', inlines: runs.map((r) => ({ type: 'TextRun', ...r })) };
+}
+
 /** Microsoft Teams (Workflows / Incoming Webhook) — Adaptive Card mesajı. */
 export function teamsBody(payload: WebhookPayload): unknown {
   const t = payload.ticket;
@@ -105,7 +117,7 @@ export function teamsBody(payload: WebhookPayload): unknown {
         body: [
           { type: 'TextBlock', size: 'Medium', weight: 'Bolder', text: EVENT_TITLES[payload.event], wrap: true },
           ...(t ? [
-            { type: 'TextBlock', text: `**${t.number}** — ${t.subject}`, wrap: true },
+            plainRuns({ text: t.number, weight: 'Bolder' }, { text: ` — ${t.subject}` }),
             {
               type: 'FactSet',
               facts: [
@@ -116,7 +128,7 @@ export function teamsBody(payload: WebhookPayload): unknown {
               ],
             },
           ] : []),
-          ...(detail ? [{ type: 'TextBlock', text: detail, wrap: true, isSubtle: true }] : []),
+          ...(detail ? [plainRuns({ text: detail, isSubtle: true })] : []),
         ],
         actions: t ? [{ type: 'Action.OpenUrl', title: 'Talebi aç / Open', url: t.url }] : [],
       },
@@ -131,7 +143,9 @@ export function slackBody(payload: WebhookPayload): unknown {
   const detail = detailLine(payload);
   const headline = t ? `*${EVENT_TITLES[payload.event]}* — <${t.url}|${esc(t.number)}> ${esc(t.subject)}` : `*${EVENT_TITLES[payload.event]}*`;
   return {
-    text: t ? `${EVENT_TITLES[payload.event]}: ${t.number} ${t.subject}` : EVENT_TITLES[payload.event],
+    // Bildirim önizlemesi (text) de mrkdwn işlenir: kaçışlanmazsa konudaki
+    // `<https://kotu.tld|Fatura>` ya da `<!channel>` bildirimde bağlantı/duyuru olur.
+    text: t ? `${EVENT_TITLES[payload.event]}: ${esc(t.number)} ${esc(t.subject)}` : EVENT_TITLES[payload.event],
     blocks: [
       { type: 'section', text: { type: 'mrkdwn', text: headline } },
       ...(t ? [{

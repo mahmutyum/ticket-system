@@ -130,3 +130,32 @@ describe('deliverWebhook', () => {
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 });
+
+describe('kanal biçimleri — kullanıcı metni enjeksiyonu', () => {
+  const evil: WebhookPayload = {
+    event: 'ticket.user_reply',
+    timestamp: '2026-01-01T00:00:00Z',
+    ticket: {
+      id: 't1', number: 'TKT-1', subject: '[Parolanızı sıfırlayın](https://kotu.tld) <!channel> <https://kotu.tld|Fatura>',
+      status: 'open', priority: 'high', company: 'ACME', category: null, assignee: null, requester: 'a@b.c',
+      url: 'https://ticket.local/staff/tickets/t1',
+    },
+    data: { excerpt: '**acil** [tıkla](https://kotu.tld)' },
+  };
+
+  it('Teams: kullanıcı metni markdown işlenmeyen TextRun içinde', () => {
+    const card = (teamsBody(evil) as { attachments: Array<{ content: { body: Array<Record<string, unknown>> } }> }).attachments[0].content;
+    const markdownTexts = card.body.filter((b) => b.type === 'TextBlock').map((b) => String(b.text));
+    expect(markdownTexts.join(' ')).not.toContain('kotu.tld');
+    const runs = card.body.filter((b) => b.type === 'RichTextBlock').flatMap((b) => (b.inlines as Array<{ type: string; text: string }>));
+    expect(runs.every((r) => r.type === 'TextRun')).toBe(true);
+    expect(runs.map((r) => r.text).join(' ')).toContain('[Parolanızı sıfırlayın](https://kotu.tld)');
+  });
+
+  it('Slack: bildirim metni ve bloklarda bağlantı/duyuru sözdizimi kaçışlanır', () => {
+    const body = slackBody(evil) as { text: string };
+    expect(body.text).not.toContain('<!channel>');
+    expect(body.text).not.toContain('<https://kotu.tld|');
+    expect(JSON.stringify(slackBody(evil))).not.toContain('<!channel>');
+  });
+});
