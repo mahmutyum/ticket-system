@@ -123,8 +123,8 @@ panelden yönetirsin — kod değişikliği gerekmez.
 | `NODE_ENV` | `development` | `production`: JSON log, 500 hata detayları gizlenir |
 | `PORT` | `4000` | Backend'in container içinde dinlediği port |
 | `APP_NAME` | `IT Destek Sistemi` | Uygulama adı |
-| `ACCESS_TOKEN_EXPIRY` | `15m` | Access token ömrü |
-| `REFRESH_TOKEN_EXPIRY` | `7d` | Refresh token ömrü |
+| `ACCESS_TOKEN_EXPIRY` | `15m` | Access token ömrü, birimli (`s`/`m`/`h`/`d`); 1 dk – 1 sa |
+| `REFRESH_TOKEN_EXPIRY` | `7d` | Refresh token ömrü, birimli; 1 sa – 30 gün (oturum ayrıca girişten 30 gün sonra biter) |
 | `SMTP_PORT` | `587` | |
 | `SMTP_SECURE` | `false` | `true` ise TLS (genelde port 465) |
 | `MAX_FILE_SIZE` | `26214400` (25 MB) | Dosya ekleme üst sınırı |

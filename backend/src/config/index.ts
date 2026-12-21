@@ -1,6 +1,21 @@
 import { z } from 'zod';
 import { findPlaceholderSecrets } from './placeholders.js';
 
+const DURATION_UNITS: Record<string, number> = { s: 1, m: 60, h: 3600, d: 86400 };
+
+/** `15m`, `1h`, `7d` → saniye. Geçersizse null. */
+export function durationSeconds(value: string): number | null {
+  const m = /^(\d+)\s*([smhd])$/.exec(value.trim());
+  return m ? Number(m[1]) * DURATION_UNITS[m[2]] : null;
+}
+
+function durationString(name: string, minSeconds: number, maxSeconds: number) {
+  return z.string().refine((v) => {
+    const s = durationSeconds(v);
+    return s !== null && s >= minSeconds && s <= maxSeconds;
+  }, { message: `${name}: birimli süre olmalı (ör. 15m, 1h, 7d) ve ${minSeconds}–${maxSeconds} sn aralığında` });
+}
+
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
   PORT: z.coerce.number().default(4000),
@@ -12,8 +27,11 @@ const envSchema = z.object({
   REDIS_URL: z.string(),
   JWT_SECRET: z.string().min(32),
   JWT_REFRESH_SECRET: z.string().min(32),
-  ACCESS_TOKEN_EXPIRY: z.string().default('15m'),
-  REFRESH_TOKEN_EXPIRY: z.string().default('7d'),
+  // Birimli süre (s/m/h/d). Birimsiz sayı jsonwebtoken'da MİLİSANİYE sayılırdı
+  // ("3600" → 3,6 sn); sınırsız değer de (ör. 365d) çalınan access token'ı geri
+  // alınamaz kılardı — geçersizleştirme kaydı 24 saat tutulur.
+  ACCESS_TOKEN_EXPIRY: durationString('ACCESS_TOKEN_EXPIRY', 60, 60 * 60).default('15m'),
+  REFRESH_TOKEN_EXPIRY: durationString('REFRESH_TOKEN_EXPIRY', 60 * 60, 30 * 24 * 60 * 60).default('7d'),
   SMTP_HOST: z.string(),
   SMTP_PORT: z.coerce.number().default(587),
   SMTP_SECURE: z.string().default('false').transform(v => v === 'true'),
@@ -148,6 +166,9 @@ export type AppConfig = Env & {
   APP_ORIGINS: string[];
   /** Canonical URL — e-posta tracking link'lerinde kullanılır. */
   CANONICAL_URL: string;
+  /** ACCESS_TOKEN_EXPIRY / REFRESH_TOKEN_EXPIRY saniye olarak (Redis TTL'leri bundan türetilir). */
+  ACCESS_TOKEN_TTL_SECONDS: number;
+  REFRESH_TOKEN_TTL_SECONDS: number;
 };
 
 function loadConfig(): AppConfig {
@@ -178,6 +199,8 @@ function loadConfig(): AppConfig {
     ...result.data,
     APP_ORIGINS: origins,
     CANONICAL_URL: origins[0],
+    ACCESS_TOKEN_TTL_SECONDS: durationSeconds(result.data.ACCESS_TOKEN_EXPIRY)!,
+    REFRESH_TOKEN_TTL_SECONDS: durationSeconds(result.data.REFRESH_TOKEN_EXPIRY)!,
   };
 }
 

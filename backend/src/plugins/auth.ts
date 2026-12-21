@@ -68,8 +68,9 @@ export const refreshKey = (staffId: string, sid: string) => `refresh:${staffId}:
  * ama YENİ rolüyle.
  */
 export async function invalidateAccessTokens(redis: Redis, staffId: string): Promise<void> {
-  // TTL, en uzun access token ömründen uzun olmalı; 1 gün fazlasıyla yeter.
-  await redis.set(invalidatedKey(staffId), String(Math.floor(Date.now() / 1000)), 'EX', 24 * 60 * 60);
+  // TTL, access token ömründen uzun olmalı: kayıt düşerse geçersizleştirilmiş
+  // token'lar yeniden geçerli sayılır. Ömür config'te en fazla 1 saatle sınırlı.
+  await redis.set(invalidatedKey(staffId), String(Math.floor(Date.now() / 1000)), 'EX', config.ACCESS_TOKEN_TTL_SECONDS + 300);
 }
 
 const authPluginFn: FastifyPluginAsync = async (app) => {

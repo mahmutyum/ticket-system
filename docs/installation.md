@@ -124,8 +124,8 @@ manage these variables from the panel — no code change required.
 | `NODE_ENV` | `development` | `production`: JSON logs, 500 error details hidden |
 | `PORT` | `4000` | Port the backend listens on inside the container |
 | `APP_NAME` | `IT Destek Sistemi` | Application name |
-| `ACCESS_TOKEN_EXPIRY` | `15m` | Access token lifetime |
-| `REFRESH_TOKEN_EXPIRY` | `7d` | Refresh token lifetime |
+| `ACCESS_TOKEN_EXPIRY` | `15m` | Access token lifetime, with a unit (`s`/`m`/`h`/`d`); 1 min – 1 h |
+| `REFRESH_TOKEN_EXPIRY` | `7d` | Refresh token lifetime, with a unit; 1 h – 30 d (sessions also end 30 days after login) |
 | `SMTP_PORT` | `587` | |
 | `SMTP_SECURE` | `false` | `true` enables TLS (usually port 465) |
 | `MAX_FILE_SIZE` | `26214400` (25 MB) | Upper limit for file attachments |

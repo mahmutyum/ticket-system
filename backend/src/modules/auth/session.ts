@@ -3,7 +3,8 @@ import type { Staff } from '../../generated/prisma/client.js';
 import { config } from '../../config/index.js';
 import { generateTokens, newSessionId, refreshKey } from '../../plugins/auth.js';
 
-export const REFRESH_TTL_SECONDS = 7 * 24 * 60 * 60;
+/** Refresh oturum anahtarının Redis TTL'i — JWT ömrüyle (REFRESH_TOKEN_EXPIRY) aynı. */
+export const REFRESH_TTL_SECONDS = config.REFRESH_TOKEN_TTL_SECONDS;
 
 /**
  * Oturumun mutlak ömrü. Refresh rotasyonu her kullanımda 7 günlük süreyi yeniler;
