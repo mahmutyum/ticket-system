@@ -22,7 +22,14 @@ WORKDIR /app
 
 COPY --from=builder /app/package.json /app/package-lock.json* ./
 # --ignore-scripts: runtime'da generate gereksiz — üretilmiş istemci dist ile gelir.
-RUN npm ci --omit=dev --ignore-scripts
+# Şema motoru (migrate deploy'un ikili dosyası) ise @prisma/engines'in postinstall'ı
+# ile iner; betikler kapalı olduğundan yalnızca o paket için açıkça çalıştırılır.
+# İmajda bulunması ZORUNLU: süreç `node` kullanıcısıyla çalışır ve root'a ait
+# node_modules'a açılışta indiremez (konteyner "Can't write to @prisma/engines"
+# ile hiç başlamazdı).
+RUN npm ci --omit=dev --ignore-scripts \
+ && npm rebuild @prisma/engines \
+ && ls node_modules/@prisma/engines/schema-engine-* >/dev/null
 
 # Prisma 7: node_modules/.prisma artık yok — istemci dist/generated altında,
 # migrate deploy ise prisma.config.ts'i okur.
