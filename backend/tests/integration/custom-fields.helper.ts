@@ -11,7 +11,7 @@ export async function requiredCustomFields(prisma: PrismaClient, companyId: stri
     select: { id: true, fieldType: true, options: true },
   });
   return fields.map((f) => {
-    const value = f.fieldType === 'select' ? String((f.options as unknown[] | null)?.[0] ?? '')
+    const value = f.fieldType === 'select' ? String((f.options as Array<string | number> | null)?.[0] ?? '')
       : f.fieldType === 'number' || f.fieldType === 'text' || f.fieldType === 'textarea' ? '1234'
       : f.fieldType === 'email' ? 'test@example.com'
       : f.fieldType === 'url' ? 'https://example.com'

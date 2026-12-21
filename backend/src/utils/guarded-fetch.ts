@@ -108,7 +108,7 @@ export function createGuardedFetch(opts: GuardedFetchOptions): typeof fetch {
       req.end();
     });
   };
-  return guarded as typeof fetch;
+  return guarded;
 }
 
 /**
