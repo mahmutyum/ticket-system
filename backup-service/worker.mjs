@@ -287,6 +287,17 @@ async function runBackup() {
         if (listed !== expected) throw new Error(`Yükleme doğrulaması: uzakta ${listed} dosya, beklenen ${expected}`);
       });
       result.ok = true;
+      // Hedefin saklama politikası (panelde hedef başına ayarlanır) uzak kopyada da
+      // uygulanır. Eskiden pruneRemote hiç çağrılmıyordu: uzak yedekler — her biri
+      // o günün environment.snapshot'ını (sırlar) taşır — süresiz birikiyor,
+      // anahtar/şifre rotasyonundan sonra eski sırlar politikaya rağmen saklanıyordu.
+      // Budama yalnızca BAŞARILI yüklemeden sonra çalışır (en yeni yedek asla silinmez);
+      // budama hatası yüklemeyi başarısız saymaz ama özete yazılır.
+      try {
+        result.pruned = await pruneRemote(target);
+      } catch (err) {
+        result.pruneError = scrub(String(err?.message ?? err)).slice(0, 300);
+      }
       await pool.query(
         'UPDATE backup_targets SET last_result = $1, last_success_at = now() WHERE id = $2',
         [JSON.stringify({ ok: true, stamp, at: new Date().toISOString() }), target.id],
@@ -304,9 +315,13 @@ async function runBackup() {
   // 7) Hedef bazlı GFS budama — yerel dizin için de uygulanır (varsayılanlar env'den).
   const prune = await pruneLocal();
   const failed = perTarget.filter((t) => !t.ok);
+  const pruneFailed = perTarget.filter((t) => t.pruneError);
+  const prunedRemote = perTarget.reduce((sum, t) => sum + (t.pruned ?? 0), 0);
   const summary =
     `stamp=${stamp} targets=${perTarget.length} ok=${perTarget.length - failed.length} ` +
-    `prunedLocal=${prune.deleted}` + (failed.length ? ` failed=[${failed.map((f) => f.name).join(',')}]` : '');
+    `prunedLocal=${prune.deleted} prunedRemote=${prunedRemote}` +
+    (pruneFailed.length ? ` pruneFailed=[${pruneFailed.map((f) => f.name).join(',')}]` : '') +
+    (failed.length ? ` failed=[${failed.map((f) => f.name).join(',')}]` : '');
   if (failed.length > 0) throw new Error(`Bazı hedefler başarısız: ${summary}`);
   return summary;
 }
