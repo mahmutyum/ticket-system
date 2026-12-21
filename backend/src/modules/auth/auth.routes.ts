@@ -28,16 +28,21 @@ import {
 
 
 /**
- * Hesap kilitleme.
+ * Hesap kilitleme — iki katman.
  *
- * Rate limit IP başınadır ve `TRUST_PROXY` doğru ayarlansa bile birden fazla
- * IP'den gelen dağıtık bir denemeyi durdurmaz. Kilit HESAP başınadır: parola
- * denemesi kime yapılıyorsa onu korur. bcrypt cost 12 tek başına bir önlem
- * değildir — saldırganın deneme sayısı sınırsızsa yalnızca yavaşlatır.
+ * Rate limit IP başınadır ve dağıtık bir denemeyi durdurmaz; yalnızca hesap başına
+ * kilit ise tersine bir DoS aracıdır: e-postayı bilen HERKES 5 yanlış parolayla
+ * yöneticiyi 15 dakikalığına dışarıda bırakabiliyordu (sürekli tekrarla kalıcı).
+ *  - (e-posta, IP) başına 5 hata → yalnızca o IP kilitlenir; meşru kullanıcı kendi
+ *    ağından girmeye devam eder.
+ *  - e-posta başına (tüm IP'ler) 50 hata → hesap kilitlenir: dağıtık kaba kuvvete
+ *    karşı üst sınır. Bunu tetiklemek için çok sayıda IP gerekir.
  */
-const MAX_FAILED_LOGINS = 5;
+const MAX_FAILED_LOGINS_PER_IP = 5;
+const MAX_FAILED_LOGINS_PER_ACCOUNT = 50;
 const LOCKOUT_SECONDS = 15 * 60;
 const failKey = (email: string) => `login:fail:${email}`;
+const failIpKey = (email: string, ip: string) => `login:fail-ip:${email}:${ip}`;
 const mfaSetupKey = (staffId: string) => `mfa:setup:${staffId}`;
 
 async function sessionKeys(redis: Redis, staffId: string): Promise<string[]> {
@@ -77,9 +82,12 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
     const body = request.body;
     const ip = (request.headers['x-real-ip'] as string) || request.ip;
 
-    // Hesap kilitli mi?
-    const fails = Number((await app.redis.get(failKey(body.email))) ?? 0);
-    if (fails >= MAX_FAILED_LOGINS) {
+    // Hesap ya da bu IP için kilit var mı?
+    const [accountFails, ipFails] = await Promise.all([
+      app.redis.get(failKey(body.email)),
+      app.redis.get(failIpKey(body.email, ip)),
+    ]);
+    if (Number(accountFails ?? 0) >= MAX_FAILED_LOGINS_PER_ACCOUNT || Number(ipFails ?? 0) >= MAX_FAILED_LOGINS_PER_IP) {
       return reply.status(429).send({
         success: false,
         error: t(request, 'auth.account_locked'),
@@ -96,9 +104,9 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
 
     if (!staff || !staff.isActive || !validPassword) {
       const count = await app.redis.incr(failKey(body.email));
-      if (count === 1) {
-        await app.redis.expire(failKey(body.email), LOCKOUT_SECONDS);
-      }
+      if (count === 1) await app.redis.expire(failKey(body.email), LOCKOUT_SECONDS);
+      const ipCount = await app.redis.incr(failIpKey(body.email, ip));
+      if (ipCount === 1) await app.redis.expire(failIpKey(body.email, ip), LOCKOUT_SECONDS);
 
       // Başarısız giriş DENETİM KAYDINA yazılır — önceden hiçbir iz kalmıyordu,
       // yani bir brute force denemesi tamamen sessizdi.
@@ -117,7 +125,10 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
       return reply.status(401).send({ success: false, error: t(request, 'auth.invalid_credentials') });
     }
 
-    await app.redis.del(failKey(body.email));
+    // Başarılı giriş yalnızca bu IP'nin sayacını sıfırlar. Hesap geneli sayaç kendi
+    // süresiyle (15 dk) düşer: sıfırlansaydı kurbanın her girişi dağıtık bir
+    // denemenin birikimini silerdi.
+    await app.redis.del(failIpKey(body.email, ip));
 
     // SSO zorunluysa yerel parola yalnızca admin'lere (acil durum / break-glass) açıktır.
     // Kontrol parola doğrulandıktan SONRA yapılır: aksi hâlde hangi e-postanın hangi
