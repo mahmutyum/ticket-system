@@ -30,8 +30,15 @@ COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/prisma ./prisma
 COPY --from=builder /app/prisma.config.ts ./
 
-RUN mkdir -p /app/uploads
+# Süreç root değil `node` kullanıcısıyla çalışır (bkz. docker-entrypoint.sh):
+# uygulamada bir kod yürütme açığı konteynerde root, yazılabilir /app ve
+# imaj dosyaları demek olmasın. Uygulama dosyaları root'a ait ve salt okunur
+# kalır; node yalnızca uploads'a yazar.
+RUN apk add --no-cache su-exec \
+ && mkdir -p /app/uploads && chown node:node /app/uploads
+COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 
 EXPOSE 4000
 
+ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
 CMD ["sh", "-c", "npx prisma migrate deploy && node dist/server.js"]
