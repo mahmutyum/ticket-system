@@ -16,6 +16,7 @@ import { createRequesterTicket, isEmailDomainAllowed, trackingUrlFor, validateRe
 import { calendarFor, createSlaContextCache, loadCompanySlaContext } from '../../services/sla-context.js';
 import { commonErrorResponses } from '../../utils/api-schema.js';
 import { t } from '../../i18n/index.js';
+import { isAssignableStaff } from '../../utils/assignee.js';
 
 /**
  * Ticket oluşturma — KİMLİK DOĞRULAMASI YOK, yalnızca rate limit var.
@@ -556,6 +557,9 @@ export const ticketRoutes: FastifyPluginAsyncZod = async (app) => {
     }
 
     if (body.assignedToId !== undefined && body.assignedToId !== currentTicket.assignedToId) {
+      if (body.assignedToId && !(await isAssignableStaff(app.prisma, body.assignedToId, currentTicket.companyId))) {
+        return reply.status(400).send({ success: false, error: t(request, 'tickets.assignee_not_allowed') });
+      }
       updateData.assignedToId = body.assignedToId;
       historyEntries.push({
         action: 'assigned',
@@ -654,6 +658,14 @@ export const ticketRoutes: FastifyPluginAsyncZod = async (app) => {
     const tickets = await app.prisma.ticket.findMany({
       where: { id: { in: body.ticketIds }, ...scopeWhere },
     });
+    // Atanan kişi, değişecek HER talebin şirketine erişebilmeli (bkz. isAssignableStaff).
+    if (body.assignedToId) {
+      for (const companyId of new Set(tickets.filter((tk) => tk.assignedToId !== body.assignedToId).map((tk) => tk.companyId))) {
+        if (!(await isAssignableStaff(app.prisma, body.assignedToId, companyId))) {
+          return reply.status(400).send({ success: false, error: t(request, 'tickets.assignee_not_allowed') });
+        }
+      }
+    }
     const slaContextFor = createSlaContextCache(app.prisma);
     const now = new Date();
 

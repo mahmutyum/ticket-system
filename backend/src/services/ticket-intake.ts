@@ -10,6 +10,7 @@ import { planStatusTransition } from '../utils/ticket-lifecycle.js';
 import { calendarFor, loadCompanySlaContext } from './sla-context.js';
 import { normalizeCc, staffWatchers } from './ticket-relations.js';
 import { emitTicketEvent } from './webhooks/emit.js';
+import { isAssignableStaff } from '../utils/assignee.js';
 
 /**
  * Talep sahibi tarafındaki ticket işlemleri — portal (HTTP) ve e-posta (gelen
@@ -165,6 +166,9 @@ export async function createRequesterTicket(prisma: PrismaClient, input: NewRequ
   const now = new Date();
 
   const category = await prisma.category.findUnique({ where: { id: input.categoryId } });
+  const autoAssignee = category?.autoAssignTo && (await isAssignableStaff(prisma, category.autoAssignTo, input.companyId))
+    ? category.autoAssignTo
+    : undefined;
   // Mesai takvimi + ihlal öncesi uyarı eşiği şirket ayarlarından gelir.
   const slaContext = await loadCompanySlaContext(prisma, input.companyId);
   const { slaResponseDue, slaResolveDue, slaResponseWarnAt, slaResolveWarnAt } = calculateSlaDueDates(
@@ -192,8 +196,9 @@ export async function createRequesterTicket(prisma: PrismaClient, input: NewRequ
       slaResponseWarnAt,
       slaResolveWarnAt,
       statusChangedAt: now,
-      // Auto-assign if category has it set
-      assignedToId: category?.autoAssignTo || undefined,
+      // Kategori otomatik ataması — atanan kişi hâlâ etkin ve bu şirkete erişimli
+      // olmalı (global kategori her şirkete uygulanır; kişi pasife alınmış olabilir).
+      assignedToId: autoAssignee,
       customValues: input.customFields
         ? { create: input.customFields.map(cf => ({ customFieldId: cf.fieldId, value: cf.value })) }
         : undefined,

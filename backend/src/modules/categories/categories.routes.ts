@@ -4,6 +4,7 @@ import { createAuditLog } from '../../middleware/audit.js';
 import { getStaffCompanyScope, isCompanyInScope } from '../../utils/staff-scope.js';
 import { commonErrorResponses, successResponseSchema } from '../../utils/api-schema.js';
 import { t } from '../../i18n/index.js';
+import { isAssignableStaff } from '../../utils/assignee.js';
 
 const categoryCreateSchema = z.object({
   companyId: z.string().cuid().nullable().optional(),
@@ -151,6 +152,10 @@ export const categoryRoutes: FastifyPluginAsyncZod = async (app) => {
       return reply.status(403).send({ success: false, error: t(request, 'categories.companyForbidden') });
     }
 
+    if (body.autoAssignTo && !(await isAssignableStaff(app.prisma, body.autoAssignTo, body.companyId ?? null))) {
+      return reply.status(400).send({ success: false, error: t(request, 'categories.assigneeNotAllowed') });
+    }
+
     const category = await app.prisma.category.create({
       data: body,
     });
@@ -187,6 +192,11 @@ export const categoryRoutes: FastifyPluginAsyncZod = async (app) => {
         success: false,
         error: t(request, 'categories.moveForbidden'),
       });
+    }
+
+    const targetCompanyId = body.companyId !== undefined ? body.companyId : existing.companyId;
+    if (body.autoAssignTo && !(await isAssignableStaff(app.prisma, body.autoAssignTo, targetCompanyId ?? null))) {
+      return reply.status(400).send({ success: false, error: t(request, 'categories.assigneeNotAllowed') });
     }
 
     const category = await app.prisma.category.update({

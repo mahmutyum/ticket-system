@@ -1,5 +1,6 @@
 export const ticketsMessages = {
   tr: {
+    'tickets.assignee_not_allowed': 'Seçilen personel bu şirketin taleplerine atanamaz (pasif ya da şirkete erişimi yok).',
     'tickets.company_not_found': 'Şirket bulunamadı',
     'tickets.recipient_rate_limited': 'Bu e-posta adresi için kısa sürede çok fazla talep oluşturuldu. Lütfen daha sonra tekrar deneyin.',
     'tickets.invalid_location': 'Seçilen lokasyon bu şirkete ait değil ya da kullanımda değil.',
@@ -37,6 +38,7 @@ export const ticketsMessages = {
     'tickets.rating_exists': 'Bu talep için zaten puan verildi',
   } as Record<string, string>,
   en: {
+    'tickets.assignee_not_allowed': 'The selected staff member cannot be assigned to this company\'s requests (inactive or no access to the company).',
     'tickets.company_not_found': 'Company not found',
     'tickets.recipient_rate_limited': 'Too many requests were created for this email address in a short time. Please try again later.',
     'tickets.invalid_location': 'The selected location does not belong to this company or is not in use.',

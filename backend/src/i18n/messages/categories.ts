@@ -1,5 +1,6 @@
 export const categoriesMessages = {
   tr: {
+    'categories.assigneeNotAllowed': 'Otomatik atanacak personel etkin olmalı ve kategorinin şirketine erişebilmeli.',
     'categories.reorderForbidden': 'Yetkili olmadığınız kategorileri sıralayamazsınız',
     'categories.companyForbidden': 'Bu şirket için yetkiniz yok',
     'categories.notFound': 'Kategori bulunamadı',
@@ -7,6 +8,7 @@ export const categoriesMessages = {
     'categories.moveForbidden': 'Kategoriyi yetkili olmadığınız bir şirkete taşıyamazsınız',
   } as Record<string, string>,
   en: {
+    'categories.assigneeNotAllowed': 'The auto-assignee must be active and have access to the category\'s company.',
     'categories.reorderForbidden': 'You cannot reorder categories you are not authorized for',
     'categories.companyForbidden': 'You do not have permission for this company',
     'categories.notFound': 'Category not found',
