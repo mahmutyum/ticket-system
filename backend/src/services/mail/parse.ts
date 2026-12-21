@@ -75,14 +75,66 @@ export function stripQuotedReply(text: string): string {
   return kept.replace(/\n{3,}/g, '\n\n').trim();
 }
 
-/** HTML-only e-postalar için kaba düz metin dönüşümü (etiketleri at, blokları satıra çevir). */
-export function htmlToText(html: string): string {
-  return html
-    .replace(/<(script|style)[^>]*>[\s\S]*?<\/\1>/gi, '')
-    .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<\/(p|div|li|tr|h[1-6])>/gi, '\n')
-    .replace(/<blockquote[\s\S]*$/i, '') // alıntı bloğundan sonrası
-    .replace(/<[^>]+>/g, '')
+/**
+ * HTML-only e-postalardan düz metne dönüştürülecek en fazla karakter. Gövde
+ * metni zaten `LIMITS.description` ile kesilir; 200K karakterden fazlası işe
+ * yaramaz, yalnızca CPU harcar.
+ */
+export const MAX_HTML_TO_TEXT_CHARS = 200_000;
+/** Ayrıştırılacak en büyük ham ileti. Üstü reddedilir (bellek + CPU koruması). */
+export const MAX_RAW_MAIL_BYTES = 40 * 1024 * 1024;
+
+const BLOCK_END_TAGS = new Set(['p', 'div', 'li', 'tr', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6']);
+
+/**
+ * HTML-only e-postalar için kaba düz metin dönüşümü (etiketleri at, blokları
+ * satıra çevir, alıntı bloğundan sonrasını kes).
+ *
+ * DOĞRUSAL tarayıcıdır. Eski sürüm `/<[^>]+>/g` ve
+ * `/<(script|style)[^>]*>[\s\S]*?<\/\1>/gi` regex'lerini kullanıyordu; ikisi
+ * de kapanmayan `<` dizilerinde karesel geri izlemeye giriyordu (80 KB'lık
+ * `"<a".repeat(40000)` ≈ 1,2 sn; MB'larca girdi dakikalar). mail-fetch işçisi
+ * API ile aynı süreçte koştuğu için tek bir e-posta tüm API'yi kilitleyebiliyordu.
+ * Burada her karakter en fazla sabit sayıda kez okunur.
+ */
+export function htmlToText(input: string): string {
+  const html = input.length > MAX_HTML_TO_TEXT_CHARS ? input.slice(0, MAX_HTML_TO_TEXT_CHARS) : input;
+  const lower = html.toLowerCase();
+  let out = '';
+  let i = 0;
+  while (i < html.length) {
+    const lt = html.indexOf('<', i);
+    if (lt === -1) {
+      out += html.slice(i);
+      break;
+    }
+    out += html.slice(i, lt);
+    const gt = html.indexOf('>', lt + 1);
+    if (gt === -1) {
+      // Kapanmayan `<`: sonrasında hiç `>` yok — kalan her şey metindir.
+      out += html.slice(lt);
+      break;
+    }
+    const tag = /^(\/?)\s*([a-z0-9]+)/.exec(lower.slice(lt + 1, Math.min(gt, lt + 40)));
+    i = gt + 1;
+    if (!tag) continue;
+    const closing = tag[1] === '/';
+    const name = tag[2];
+    if (!closing && (name === 'script' || name === 'style')) {
+      const close = lower.indexOf(`</${name}`, i);
+      if (close === -1) break; // kapanmayan script/style: sonrası atılır
+      const closeGt = html.indexOf('>', close);
+      if (closeGt === -1) break;
+      i = closeGt + 1;
+    } else if (!closing && name === 'blockquote') {
+      break; // alıntı bloğundan sonrası
+    } else if (!closing && name === 'br') {
+      out += '\n';
+    } else if (closing && BLOCK_END_TAGS.has(name)) {
+      out += '\n';
+    }
+  }
+  return out
     .replace(/&nbsp;/g, ' ')
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
@@ -111,6 +163,9 @@ function firstAddress(value: AddressObject | AddressObject[] | undefined): { add
 }
 
 export async function parseMail(raw: Buffer): Promise<ParsedMail> {
+  if (raw.length > MAX_RAW_MAIL_BYTES) {
+    throw new Error(`İleti çok büyük (${raw.length} bayt > ${MAX_RAW_MAIL_BYTES})`);
+  }
   const mail = await simpleParser(raw, { skipImageLinks: true, skipTextToHtml: true });
   const from = firstAddress(mail.from);
   const text = mail.text?.trim() ? mail.text : typeof mail.html === 'string' ? htmlToText(mail.html) : '';

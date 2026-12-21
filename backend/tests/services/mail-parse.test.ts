@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { extractTicketNumber, htmlToText, parseMail, stripQuotedReply } from '../../src/services/mail/parse.js';
+import { extractTicketNumber, htmlToText, MAX_HTML_TO_TEXT_CHARS, MAX_RAW_MAIL_BYTES, parseMail, stripQuotedReply } from '../../src/services/mail/parse.js';
 
 const mime = (headers: string, body: string) => Buffer.from(`${headers.trim()}\n\n${body}`.replace(/\n/g, '\r\n'));
 
@@ -34,6 +34,23 @@ describe('htmlToText', () => {
   it('etiketleri atar, blokları satıra çevirir, alıntıyı keser', () => {
     expect(htmlToText('<div>Merhaba<br>dünya</div><p>&amp; iyi günler</p><blockquote>eski</blockquote>').trim())
       .toBe('Merhaba\ndünya\n& iyi günler');
+  });
+
+  it('script/style içeriğini atar, kapanmayan < metni korur', () => {
+    expect(htmlToText('<style>a{}</style>x<SCRIPT type="t">evil()</script>y')).toBe('xy');
+    expect(htmlToText('a < b')).toBe('a < b');
+  });
+
+  it('kötü niyetli kapanmayan etiket dizisinde doğrusal kalır (ReDoS)', () => {
+    const t0 = performance.now();
+    htmlToText('<a'.repeat(500_000));
+    htmlToText('<script>' + 'x'.repeat(1_000_000));
+    htmlToText('<' + 'a<'.repeat(500_000) + '>');
+    expect(performance.now() - t0).toBeLessThan(500);
+  });
+
+  it('çok büyük girdiyi sınırda keser', () => {
+    expect(htmlToText('x'.repeat(MAX_HTML_TO_TEXT_CHARS + 10)).length).toBe(MAX_HTML_TO_TEXT_CHARS);
   });
 });
 
@@ -106,5 +123,11 @@ hata satırı
   it('yalnızca HTML gövdeyi düz metne çevirir', async () => {
     const mail = await parseMail(mime('From: a@acme.com\nSubject: s\nMessage-ID: <h@acme.com>\nContent-Type: text/html; charset=utf-8', '<p>Merhaba</p><blockquote>eski</blockquote>'));
     expect(mail.body).toBe('Merhaba');
+  });
+});
+
+describe('parseMail boyut sınırı', () => {
+  it('MAX_RAW_MAIL_BYTES üstünü reddeder', async () => {
+    await expect(parseMail(Buffer.alloc(MAX_RAW_MAIL_BYTES + 1))).rejects.toThrow(/çok büyük/);
   });
 });

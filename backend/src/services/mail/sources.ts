@@ -1,4 +1,5 @@
 import { ImapFlow } from 'imapflow';
+import { MAX_RAW_MAIL_BYTES } from './parse.js';
 
 /**
  * Posta kutusu kaynakları — IMAP, Microsoft 365 (Graph) ve Gmail (Gmail API).
@@ -15,6 +16,11 @@ import { ImapFlow } from 'imapflow';
 export interface FetchedMail {
   id: string;
   raw: Buffer;
+  /**
+   * Kaynak iletinin boyutunu indirmeden bildirebildiyse ve sınırı aşıyorsa
+   * bayt cinsinden boyut; `raw` bu durumda boştur ve ileti ayrıştırılmaz.
+   */
+  oversizedBytes?: number;
 }
 
 export interface MailSource {
@@ -78,6 +84,12 @@ export class ImapSource implements MailSource {
     const uids = (await client.search({ seen: false }, { uid: true })) || [];
     const result: FetchedMail[] = [];
     for (const uid of uids.slice(0, limit)) {
+      // Boyut önce sorulur: sınırı aşan ileti belleğe hiç indirilmez.
+      const meta = await client.fetchOne(String(uid), { size: true }, { uid: true });
+      if (meta && typeof meta.size === 'number' && meta.size > MAX_RAW_MAIL_BYTES) {
+        result.push({ id: String(uid), raw: Buffer.alloc(0), oversizedBytes: meta.size });
+        continue;
+      }
       const msg = await client.fetchOne(String(uid), { source: true }, { uid: true });
       if (msg && msg.source) result.push({ id: String(uid), raw: msg.source });
     }

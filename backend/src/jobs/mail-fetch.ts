@@ -192,6 +192,7 @@ export async function runMailFetch(prisma: PrismaClient, now: Date, deps: MailFe
         let parsed: ParsedMail | null = null;
         let result: InboundResult;
         try {
+          if (fetched.oversizedBytes) throw new Error(`İleti çok büyük (${fetched.oversizedBytes} bayt)`);
           parsed = await parseMail(fetched.raw);
           const seen = await prisma.inboundMessage.findUnique({
             where: { mailboxId_messageId: { mailboxId: mailbox.id, messageId: parsed.messageId } },
