@@ -20,6 +20,12 @@ export class FakeRedis {
     return 'OK';
   };
 
+  getdel = async (key: string) => {
+    const value = this.store.get(key) ?? null;
+    this.store.delete(key);
+    return value;
+  };
+
   incr = async (key: string) => {
     const next = Number(this.store.get(key) ?? 0) + 1;
     this.store.set(key, String(next));

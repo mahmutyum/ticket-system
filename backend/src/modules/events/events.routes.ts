@@ -1,6 +1,6 @@
 import { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { nanoid } from 'nanoid';
-import { addClient, getClientCount } from '../../services/sse.service.js';
+import { addClient, canAcceptClient, getClientCount, SseSessionEnded } from '../../services/sse.service.js';
 import { getStaffCompanyScope } from '../../utils/staff-scope.js';
 import { z } from 'zod';
 import { commonErrorResponses } from '../../utils/api-schema.js';
@@ -52,9 +52,9 @@ export const eventRoutes: FastifyPluginAsyncZod = async (app) => {
     const { ticket } = request.query;
     if (!ticket) return reply.status(401).send({ success: false, error: t(request, 'events.ticket_required') });
 
-    // TEK KULLANIMLIK: oku ve hemen sil. Log'a düşen bilet tekrar kullanılamaz.
-    const staffId = await app.redis.get(sseTicketKey(ticket));
-    await app.redis.del(sseTicketKey(ticket));
+    // TEK KULLANIMLIK: GETDEL ile atomik oku-sil. Ayrı GET + DEL arasında aynı
+    // bilet (ör. log'dan alınmış) eşzamanlı ikinci bir bağlantı açabiliyordu.
+    const staffId = await app.redis.getdel(sseTicketKey(ticket));
 
     if (!staffId) {
       return reply.status(401).send({ success: false, error: t(request, 'events.ticket_invalid_or_expired') });
@@ -70,14 +70,28 @@ export const eventRoutes: FastifyPluginAsyncZod = async (app) => {
       return reply.status(401).send({ success: false, error: t(request, 'events.invalid_session') });
     }
 
+    const ip = (request.headers['x-real-ip'] as string) || request.ip;
+    if (!canAcceptClient({ ip, staffId: staff.id })) {
+      return reply.status(429).send({ success: false, error: t(request, 'events.too_many_connections') });
+    }
+
     // Şirket kapsamı bağlantı anında çözülür ve keep-alive turunda tazelenir.
     // Bu olmadan broadcastToStaff kime ne göndereceğini bilemez ve REST
     // katmanındaki kapsam denetimi bu kanalda tamamen baypas edilir.
-    const resolveScope = () => getStaffCompanyScope(app.prisma, staff.id, staff.role);
-    const companyScope = await resolveScope();
+    //
+    // Rol ve aktiflik de HER turda yeniden okunur: eskiden bağlantı anındaki rol
+    // saklanıyordu — admin'likten düşürülen biri açık akışta tüm şirketlerin
+    // olaylarını almaya, pasife alınan biri ise hiç kesilmeden dinlemeye devam ediyordu.
+    const resolveScope = async () => {
+      const current = await app.prisma.staff.findUnique({ where: { id: staff.id }, select: { isActive: true, role: true } });
+      if (!current?.isActive) throw new SseSessionEnded();
+      return getStaffCompanyScope(app.prisma, staff.id, current.role);
+    };
+    const companyScope = await getStaffCompanyScope(app.prisma, staff.id, staff.role);
 
     const clientId = addClient(reply, 'staff', {
       staff: { staffId: staff.id, companyScope, resolveScope },
+      ip,
     });
     app.log.info(`SSE staff client connected: ${clientId}`);
 
@@ -101,7 +115,12 @@ export const eventRoutes: FastifyPluginAsyncZod = async (app) => {
       return reply.status(404).send({ success: false, error: t(request, 'events.ticket_not_found') });
     }
 
-    const clientId = addClient(reply, 'public', { ticketAccessToken: accessToken });
+    const ip = (request.headers['x-real-ip'] as string) || request.ip;
+    if (!canAcceptClient({ ip, ticketAccessToken: accessToken })) {
+      return reply.status(429).send({ success: false, error: t(request, 'events.too_many_connections') });
+    }
+
+    const clientId = addClient(reply, 'public', { ticketAccessToken: accessToken, ip });
     app.log.info(`SSE public client connected: ${clientId} for ticket ${accessToken.substring(0, 8)}...`);
 
     return reply;

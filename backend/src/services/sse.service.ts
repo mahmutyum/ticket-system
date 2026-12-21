@@ -23,9 +23,33 @@ interface SSEClient {
    * kaldırıldığında açık SSE bağlantısı veri akıtmaya devam ederdi.
    */
   resolveScope?: () => Promise<string[] | null>;
+  /** Bağlantının geldiği istemci IP'si (bağlantı sınırları için). */
+  ip?: string;
 }
 
 const clients: Map<string, SSEClient> = new Map();
+
+/**
+ * Bağlantı sınırları. Her SSE bağlantısı açık bir soket ve bellekte bir kayıttır;
+ * sınırsızken tek bir access token (ya da tek bir personel bileti zinciri) ile
+ * binlerce bağlantı açılıp sunucunun dosya tanıtıcıları/belleği tüketilebiliyordu.
+ */
+export const SSE_LIMITS = { perIp: 20, perStaff: 5, perTicket: 3, total: 2000 } as const;
+
+/** resolveScope bunu fırlatırsa oturum sona ermiştir: bağlantı kapatılır. */
+export class SseSessionEnded extends Error {}
+
+export function canAcceptClient(key: { ip: string; staffId?: string; ticketAccessToken?: string }): boolean {
+  let total = 0, byIp = 0, byStaff = 0, byTicket = 0;
+  for (const c of clients.values()) {
+    total++;
+    if (c.ip === key.ip) byIp++;
+    if (key.staffId && c.staffId === key.staffId) byStaff++;
+    if (key.ticketAccessToken && c.ticketAccessToken === key.ticketAccessToken) byTicket++;
+  }
+  return total < SSE_LIMITS.total && byIp < SSE_LIMITS.perIp
+    && byStaff < SSE_LIMITS.perStaff && byTicket < SSE_LIMITS.perTicket;
+}
 
 let clientIdCounter = 0;
 
@@ -38,7 +62,7 @@ export interface StaffClientContext {
 export function addClient(
   reply: FastifyReply,
   type: 'staff' | 'public',
-  options?: { ticketAccessToken?: string; staff?: StaffClientContext },
+  options?: { ticketAccessToken?: string; staff?: StaffClientContext; ip?: string },
 ): string {
   const id = `sse-${++clientIdCounter}`;
 
@@ -61,6 +85,7 @@ export function addClient(
     staffId: options?.staff?.staffId,
     companyScope: options?.staff?.companyScope,
     resolveScope: options?.staff?.resolveScope,
+    ip: options?.ip,
   });
 
   // Remove on close
@@ -129,13 +154,18 @@ export function getClientCount(): { staff: number; public: number } {
  * verisini almaya devam ederdi. Tazeleme başarısız olursa fail-closed: kapsam boş
  * diziye çekilir, yani o istemci yayın almaz.
  */
-async function refreshStaffScopes(): Promise<void> {
+export async function refreshStaffScopes(): Promise<void> {
   for (const client of clients.values()) {
     if (client.type !== 'staff' || !client.resolveScope) continue;
     try {
       client.companyScope = await client.resolveScope();
-    } catch {
+    } catch (err) {
       client.companyScope = [];
+      if (err instanceof SseSessionEnded) {
+        // Hesap pasife alındı / silindi: açık akış da kapanır.
+        clients.delete(client.id);
+        try { client.reply.raw.end(); } catch { /* zaten kapalı */ }
+      }
     }
   }
 }

@@ -140,3 +140,35 @@ describe('bağlantı yönetimi', () => {
     expect(getClientCount().staff).toBe(before);
   });
 });
+
+describe('SSE bağlantı sınırları ve oturum sonu', () => {
+  it('aynı public bağlantı anahtarı ve IP için sınır uygulanır', async () => {
+    const { canAcceptClient, SSE_LIMITS } = await import('../../src/services/sse.service.js');
+    const opened: Array<ReturnType<typeof fakeReply>> = [];
+    for (let i = 0; i < SSE_LIMITS.perTicket; i++) {
+      expect(canAcceptClient({ ip: '10.9.9.9', ticketAccessToken: 'tok-limit' })).toBe(true);
+      const f = fakeReply();
+      addClient(f.reply, 'public', { ticketAccessToken: 'tok-limit', ip: '10.9.9.9' });
+      opened.push(f);
+    }
+    expect(canAcceptClient({ ip: '10.9.9.9', ticketAccessToken: 'tok-limit' })).toBe(false);
+    // Başka bir talep aynı IP'den hâlâ bağlanabilir (IP sınırı daha yüksek).
+    expect(canAcceptClient({ ip: '10.9.9.9', ticketAccessToken: 'other' })).toBe(true);
+    opened.forEach((f) => f.close());
+    expect(canAcceptClient({ ip: '10.9.9.9', ticketAccessToken: 'tok-limit' })).toBe(true);
+  });
+
+  it('pasife alınan personelin akışı keep-alive turunda kapatılır', async () => {
+    const { SseSessionEnded, refreshStaffScopes } = await import('../../src/services/sse.service.js');
+    const f = fakeReply();
+    let ended = false;
+    (f.reply.raw as unknown as { end: () => void }).end = () => { ended = true; };
+    addClient(f.reply, 'staff', {
+      staff: { staffId: 's-deact', companyScope: null, resolveScope: async () => { throw new SseSessionEnded(); } },
+    });
+    await refreshStaffScopes(); // keep-alive turu
+    expect(ended).toBe(true);
+    broadcastToStaff('ticket_created', { subject: 'sonrası' }, 'co-1');
+    expect(events(f.written).join('')).not.toContain('sonrası');
+  });
+});
