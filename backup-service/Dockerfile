@@ -25,7 +25,7 @@ RUN go mod init agebuild \
  && CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
     go build -trimpath -ldflags "-s -w" -o /out/ filippo.io/age/cmd/age filippo.io/age/cmd/age-keygen
 
-FROM node:24-alpine
+FROM node:26-alpine
 
 # rclone        : tüm uzak yedek hedefleri (S3/GDrive/FTPS/SFTP/WebDAV/SMB)
 # age           : uzak hedefe yükleme öncesi zorunlu arşiv şifrelemesi
