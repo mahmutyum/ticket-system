@@ -9,6 +9,7 @@ import { commonErrorResponses, errorResponseSchema, successResponseSchema } from
 import { emitTicketEvent } from '../../services/webhooks/emit.js';
 import { t } from '../../i18n/index.js';
 import { addRequesterReply, replyTicketSelect } from '../../services/ticket-intake.js';
+import { TicketStatus } from '../../config/constants.js';
 
 /** Talep sahibinin bir talebe yükleyebileceği dosya sayısı ve toplam boyutu. */
 const PUBLIC_ATTACHMENT_MAX_FILES = 20;
@@ -218,11 +219,22 @@ export const publicRoutes: FastifyPluginAsyncZod = async (app) => {
 
     const ticket = await app.prisma.ticket.findUnique({
       where: { accessToken },
-      select: replyTicketSelect,
+      select: { ...replyTicketSelect, mergedIntoId: true },
     });
 
     if (!ticket || isAccessExpired(ticket.accessTokenExpiresAt)) {
       return reply.status(404).send({ success: false, error: t(request, 'tickets.ticket_not_found') });
+    }
+
+    // Kapalı ya da başka talebe birleştirilmiş talebe yanıt yazılamaz (e-posta
+    // kanalıyla aynı kural). Eskiden yazılabiliyordu: yanıt kimsenin izlemediği bir
+    // talebe düşüyor, IT'ye yine de bildirim gidiyor ve talep sahibi yanıtının
+    // işlendiğini sanıyordu; kapalı talep de sınırsız bildirim kanalına dönüşüyordu.
+    if (ticket.mergedIntoId) {
+      return reply.status(400).send({ success: false, error: t(request, 'tickets.reply_merged') });
+    }
+    if (ticket.status === TicketStatus.closed) {
+      return reply.status(400).send({ success: false, error: t(request, 'tickets.reply_closed') });
     }
 
     // Geçmiş, "yanıt bekleniyor"dan dönüş (SLA devamı) ve IT bildirimi —

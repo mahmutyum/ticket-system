@@ -236,7 +236,7 @@ export default function TicketStatusPage() {
       )}
 
       {/* Reply form + file upload */}
-      {!closedStatuses.includes(ticket.status) && (
+      {!closedStatuses.includes(ticket.status) && !ticket.mergedInto && (
         <div className="card">
           <h3 className="mb-1 font-semibold">{t('ticketStatus.replyTitle')}</h3>
           <p className="mb-4 text-sm text-muted">{t('ticketStatus.replyDesc')}</p>

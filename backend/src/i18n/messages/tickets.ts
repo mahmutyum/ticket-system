@@ -1,5 +1,7 @@
 export const ticketsMessages = {
   tr: {
+    'tickets.reply_closed': 'Kapatılmış talebe yanıt yazılamaz. Lütfen yeni bir talep oluşturun.',
+    'tickets.reply_merged': 'Bu talep başka bir talepte birleştirildi; yanıtınızı o talebe yazın.',
     'tickets.assignee_not_allowed': 'Seçilen personel bu şirketin taleplerine atanamaz (pasif ya da şirkete erişimi yok).',
     'tickets.company_not_found': 'Şirket bulunamadı',
     'tickets.recipient_rate_limited': 'Bu e-posta adresi için kısa sürede çok fazla talep oluşturuldu. Lütfen daha sonra tekrar deneyin.',
@@ -38,6 +40,8 @@ export const ticketsMessages = {
     'tickets.rating_exists': 'Bu talep için zaten puan verildi',
   } as Record<string, string>,
   en: {
+    'tickets.reply_closed': 'You cannot reply to a closed request. Please create a new request.',
+    'tickets.reply_merged': 'This request was merged into another request; please reply there.',
     'tickets.assignee_not_allowed': 'The selected staff member cannot be assigned to this company\'s requests (inactive or no access to the company).',
     'tickets.company_not_found': 'Company not found',
     'tickets.recipient_rate_limited': 'Too many requests were created for this email address in a short time. Please try again later.',
