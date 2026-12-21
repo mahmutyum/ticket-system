@@ -31,3 +31,11 @@ export declare function selectGfsKeep(
   retention: { daily?: number; weekly?: number; monthly?: number },
   now?: Date,
 ): Set<string>;
+
+export declare const TARGET_TYPE_TO_RCLONE: Record<'local' | 's3' | 'gdrive' | 'ftp' | 'sftp' | 'webdav' | 'smb', string>;
+export declare function validateRcloneIni(ini: string, declaredType?: string): string;
+export declare function scrubSecrets(message: string, secrets?: string[]): string;
+export declare function pgConnection(
+  databaseUrl: string,
+  database?: string,
+): { args: string[]; env: Record<string, string>; password: string };

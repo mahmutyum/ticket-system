@@ -35,6 +35,12 @@ docker compose --profile backup up -d
 - **Targets** are defined from the panel (`/staff/backups`, admin): target type (local
   disk, S3-compatible, Google Drive, FTPS, SFTP, WebDAV, SMB), rclone config INI (stored
   encrypted, never returned by the API), per-target GFS retention counts.
+- **Allowed rclone config:** exactly one `[target]` section whose `type` matches the target type
+  (`local`, `s3`, `drive`, `ftp`, `sftp`, `webdav`, `smb`). Options that run local commands or read
+  local files (`*_command`, sftp `ssh`, `*_file` such as `key_file` — use `key_pem` inline instead),
+  connection-string values (`:backend,…:`) and wrapper types (`alias`, `combine`, `crypt` …) are
+  rejected — by the API when saving and by the worker before every use. The worker runs as the
+  unprivileged `node` user.
 - **Scheduling and retention defaults** come from the `BACKUP_*` environment variables
   (see [installation](installation.md)); changes made from the panel are stored in the
   database and take precedence.

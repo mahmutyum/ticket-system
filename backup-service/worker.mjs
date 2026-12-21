@@ -10,7 +10,7 @@ import { pipeline } from 'node:stream/promises';
 import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
-import { decryptPayload, parseTargetConfig, extractHostsFromIni, selectGfsKeep, checkDumpSanity, requiredFreeBytes } from './lib.mjs';
+import { parseTargetConfig, extractHostsFromIni, selectGfsKeep, checkDumpSanity, requiredFreeBytes, validateRcloneIni, scrubSecrets, pgConnection } from './lib.mjs';
 
 /**
  * Yedekleme servisi işçisi (v1.2) — `backup` compose profilinde ayrı konteynerde
@@ -50,6 +50,12 @@ const STAMP = () => new Date().toISOString().replace(/[-:.]/g, '').replace('T', 
 // Tarih damgası: 20261113T031500Z biçimi — backup.sh ile aynı kural.
 
 const pool = new Pool({ connectionString: DATABASE_URL, max: 2 });
+const PG = pgConnection(DATABASE_URL);
+/** pg araçları parolayı argv yerine PGPASSWORD ortamından okur. */
+const pgEnv = { ...process.env, ...PG.env };
+/** Hata metinlerinden ayıklanacak sırlar (bağlantı parolaları). */
+const SECRETS = [PG.password, (() => { try { return decodeURIComponent(new URL(REDIS_URL).password); } catch { return ''; } })()];
+const scrub = (message) => scrubSecrets(message, SECRETS);
 // ioredis 6 RESP3 varsayılanı RESP2'ye sabitlenir — backend tarafındaki
 // bağlantılarla aynı davranış (bkz. backend/src/jobs/queue.ts).
 const redis = new IORedis(REDIS_URL, { maxRetriesPerRequest: null, protocol: 2 });
@@ -74,7 +80,7 @@ async function recordRun(jobKey, fn) {
     );
     return { ok: true, summary };
   } catch (err) {
-    const message = String(err?.message ?? err).slice(0, 2000);
+    const message = scrub(String(err?.message ?? err)).slice(0, 2000);
     await pool.query(
       'UPDATE scheduled_job_runs SET finished_at = now(), duration_ms = $1, status = $2, error = $3 WHERE id = $4',
       [Date.now() - startedAt, 'failed', message, runId],
@@ -147,9 +153,21 @@ async function sha256sum(targetDir, files) {
   await writeFile(path.join(targetDir, 'SHA256SUMS'), manifest, { mode: 0o600 });
 }
 
+/**
+ * Hedefin INI'sini çözer ve HER KULLANIMDA doğrular (yalnızca kaydederken
+ * değil: DB'ye doğrudan yazılmış/eski kayıtlar da aynı kurallardan geçer).
+ * Döner: { ini, rcloneType }.
+ */
+function loadTarget(target) {
+  const { ini } = parseTargetConfig(target.config_enc, ENC_KEY);
+  const rcloneType = validateRcloneIni(ini, target.type);
+  assertTargetHostsAllowed(ini);
+  return { ini, rcloneType };
+}
+
 /** rclone'u hedefin INI yapılandırmasıyla çalıştırır; geçici config temizlenir. */
-async function withRclone(configEnc, fn) {
-  const { ini } = parseTargetConfig(configEnc, ENC_KEY);
+async function withRclone(target, fn) {
+  const { ini } = loadTarget(target);
   const tmp = await mkdtemp(path.join(os.tmpdir(), 'rclone-'));
   const conf = path.join(tmp, 'rclone.conf');
   await writeFile(conf, ini, { mode: 0o600 });
@@ -186,9 +204,20 @@ async function enabledTargets() {
   return rows;
 }
 
-/** Uzak hedefler varsa şifreleme ZORUNLUDUR (environment.snapshot sır içerir). */
+/**
+ * Uzak hedefler varsa şifreleme ZORUNLUDUR (environment.snapshot sır içerir).
+ * "Yerel mi" kararı panel etiketinden DEĞİL, doğrulanmış INI'deki gerçek rclone
+ * türünden verilir — etiketi `local`, INI'si `s3` olan hedef şifresiz yükleme
+ * yapamaz (validateRcloneIni ikisinin uyuşmasını da zorlar).
+ */
 async function assertEncryptionPolicy(targets, encrypted) {
-  const hasRemote = targets.some((t) => t.type !== 'local');
+  const hasRemote = targets.some((t) => {
+    try {
+      return loadTarget(t).rcloneType !== 'local';
+    } catch {
+      return true; // doğrulanamayan hedef uzak sayılır; yüklemesi zaten başarısız olur
+    }
+  });
   if (hasRemote && !encrypted) {
     throw new Error('Uzak hedefe şifresiz yükleme reddedildi: BACKUP_ENCRYPTION_RECIPIENT (age açık anahtarı) zorunludur');
   }
@@ -217,7 +246,7 @@ async function runBackup() {
 
   // 2) Veritabanı dump'u (özel format) — restore.sh ile aynı araç.
   const dumpPath = path.join(targetDir, 'database.dump');
-  await run('pg_dump', [DATABASE_URL, '-Fc', '-f', dumpPath]);
+  await run('pg_dump', [...PG.args, '-Fc', '-f', dumpPath], { env: pgEnv });
   const dumpSanity = checkDumpSanity((await stat(dumpPath)).size);
   if (dumpSanity) throw new Error(`Bozuk/şüpheli dump: ${dumpSanity}`);
 
@@ -238,7 +267,7 @@ async function runBackup() {
   for (const target of targets) {
     const result = { id: target.id, name: target.name, type: target.type, ok: false };
     try {
-      await withRclone(target.config_enc, async (conf) => {
+      await withRclone(target, async (conf) => {
         const work = targetDir;
         let uploadDir = work;
         if (AGE_RECIPIENT) {
@@ -263,7 +292,7 @@ async function runBackup() {
         [JSON.stringify({ ok: true, stamp, at: new Date().toISOString() }), target.id],
       );
     } catch (err) {
-      result.error = String(err?.message ?? err).slice(0, 300);
+      result.error = scrub(String(err?.message ?? err)).slice(0, 300);
       await pool.query(
         'UPDATE backup_targets SET last_result = $1 WHERE id = $2',
         [JSON.stringify({ ok: false, stamp, error: result.error, at: new Date().toISOString() }), target.id],
@@ -316,7 +345,7 @@ async function pruneRemote(target) {
     weekly: target.retention_weekly,
     monthly: target.retention_monthly,
   };
-  return withRclone(target.config_enc, async (conf) => {
+  return withRclone(target, async (conf) => {
     const listing = await run('rclone', ['--config', conf, 'lsf', `target:${BACKUP_PREFIX}/`, '--dirs-only']);
     const entries = listing.stdout
       .split('\n')
@@ -353,15 +382,14 @@ async function runVerify() {
   if (entries.length === 0) throw new Error('Restore provası için yerel yedek bulunamadı');
   const dumpPath = path.join(LOCAL_BACKUP_DIR, entries[0].name, 'database.dump');
 
-  const url = new URL(DATABASE_URL);
-  const adminUrl = `postgresql://${encodeURIComponent(url.username)}:${decodeURIComponent(url.password)}@${url.host}/postgres`;
+  // Parola argv'de değil PGPASSWORD'da (eski hâli URL'yi argv'ye koyuyordu ve
+  // decodeURIComponent ile @ / # içeren parolalarda bozuluyordu).
+  const admin = pgConnection(DATABASE_URL, 'postgres');
+  const drill = pgConnection(DATABASE_URL, drillDb);
 
   try {
-    await run('psql', [adminUrl, '-c', `CREATE DATABASE "${drillDb}"`]);
-    // pg_restore'a da TAM bağlantı adresi verilir — yalnızca db adı lokal
-    // unix socket'e bağlanmaya çalışır (konteynerde socket yoktur).
-    const drillUrl = `postgresql://${encodeURIComponent(url.username)}:${decodeURIComponent(url.password)}@${url.host}/${drillDb}`;
-    await run('pg_restore', ['-d', drillUrl, '--no-owner', '--no-privileges', dumpPath]);
+    await run('psql', [...admin.args, '-c', `CREATE DATABASE "${drillDb}"`], { env: pgEnv });
+    await run('pg_restore', [...drill.args, '--no-owner', '--no-privileges', dumpPath], { env: pgEnv });
 
     const { rows: tables } = await pool.query(
       `SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema = 'public'`,
@@ -370,12 +398,12 @@ async function runVerify() {
       'SELECT migration_name FROM _prisma_migrations ORDER BY finished_at DESC LIMIT 1',
     );
     const summary = `drillDb=${drillDb} tables=${tables[0].n} latestMigration=${migration[0]?.migration_name ?? '?'}`;
-    await run('psql', [adminUrl, '-c', `DROP DATABASE "${drillDb}"`]);
+    await run('psql', [...admin.args, '-c', `DROP DATABASE "${drillDb}"`], { env: pgEnv });
     return summary;
   } catch (err) {
     // Kalıntı drill veritabanını temizle.
     try {
-      await run('psql', [adminUrl, '-c', `DROP DATABASE IF EXISTS "${drillDb}"`]);
+      await run('psql', [...admin.args, '-c', `DROP DATABASE IF EXISTS "${drillDb}"`], { env: pgEnv });
     } catch { /* temizlik hatası orijinal hatayı gölgelemesin */ }
     throw err;
   }
@@ -385,13 +413,11 @@ async function runVerify() {
 
 /** Test bağlantısı: küçük dosya yaz → sil (yol haritası §v1.2-3). Sonucu Redis'e yazar. */
 async function runTestTarget(targetId) {
-  const { rows } = await pool.query('SELECT id, config_enc FROM backup_targets WHERE id = $1', [targetId]);
+  const { rows } = await pool.query('SELECT id, type, config_enc FROM backup_targets WHERE id = $1', [targetId]);
   if (rows.length === 0) throw new Error('Hedef bulunamadı');
   const result = { ok: false, at: new Date().toISOString() };
   try {
-    const { ini } = parseTargetConfig(rows[0].config_enc, ENC_KEY);
-    assertTargetHostsAllowed(ini);
-    await withRclone(rows[0].config_enc, async (conf) => {
+    await withRclone(rows[0], async (conf) => {
       const probe = `probe-${Date.now()}.txt`;
       const localProbe = path.join(os.tmpdir(), probe);
       await writeFile(localProbe, 'ticket-system backup target test\n');
@@ -401,7 +427,7 @@ async function runTestTarget(targetId) {
     });
     result.ok = true;
   } catch (err) {
-    result.error = String(err?.message ?? err).slice(0, 300);
+    result.error = scrub(String(err?.message ?? err)).slice(0, 300);
   }
   await redis.set(`backup-test:${targetId}`, JSON.stringify(result), 'EX', 120);
   return `target=${targetId} ok=${result.ok}`;
@@ -409,10 +435,10 @@ async function runTestTarget(targetId) {
 
 /** Hedef listesi: uzak dizin adları (panelin "yedek listesi" görüntüsü). */
 async function runListBackups(targetId) {
-  const { rows } = await pool.query('SELECT id, config_enc FROM backup_targets WHERE id = $1', [targetId]);
+  const { rows } = await pool.query('SELECT id, type, config_enc FROM backup_targets WHERE id = $1', [targetId]);
   if (rows.length === 0) throw new Error('Hedef bulunamadı');
   let listing = [];
-  await withRclone(rows[0].config_enc, async (conf) => {
+  await withRclone(rows[0], async (conf) => {
     const out = await run('rclone', ['--config', conf, 'lsf', `target:${BACKUP_PREFIX}/`, '--dirs-only']);
     listing = out.stdout.split('\n').filter(Boolean);
   });

@@ -35,6 +35,11 @@ docker compose --profile backup up -d
 - **Hedefler** panelden tanımlanır (`/staff/backups`, admin): hedef tipi (yerel disk,
   S3-uyumlu, Google Drive, FTPS, SFTP, WebDAV, SMB), rclone config INI (şifreli
   saklanır, API'den dönmez), hedef bazlı GFS saklama adetleri.
+- **İzin verilen rclone yapılandırması:** tek bir `[target]` bölümü; `type` hedef tipiyle eşleşmeli
+  (`local`, `s3`, `drive`, `ftp`, `sftp`, `webdav`, `smb`). Yerel komut çalıştıran ya da yerel dosya
+  okuyan seçenekler (`*_command`, sftp `ssh`, `key_file` gibi `*_file` — yerine satır içi `key_pem`),
+  bağlantı dizesi değerleri (`:backend,…:`) ve sarmalayıcı türler (`alias`, `combine`, `crypt` …)
+  reddedilir — API kaydederken, işçi her kullanımdan önce. İşçi yetkisiz `node` kullanıcısıyla çalışır.
 - **Zamanlama ve saklama varsayılanları** `BACKUP_*` ortam değişkenlerinden gelir
   (bkz. [kurulum](installation.tr.md)); panelden yapılan değişiklik veritabanında saklanır ve
   önceliklidir.

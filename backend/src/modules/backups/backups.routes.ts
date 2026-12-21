@@ -1,9 +1,10 @@
 import { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
+import { TARGET_TYPE_TO_RCLONE, validateRcloneIni, type BackupTargetType } from '../../utils/rclone-ini.js';
 import { z } from 'zod';
 import { backupQueue, redisConnection } from '../../jobs/queue.js';
 import { createAuditLog } from '../../middleware/audit.js';
 import { commonErrorResponses, successResponseSchema } from '../../utils/api-schema.js';
-import { encrypt } from '../../utils/crypto.js';
+import { decrypt, encrypt } from '../../utils/crypto.js';
 import { assertIntegrationHost } from '../../utils/net-guard.js';
 import { config } from '../../config/index.js';
 import { t } from '../../i18n/index.js';
@@ -22,7 +23,7 @@ const idParams = z.object({ id: z.string().min(1).max(128) });
 
 const targetBody = z.object({
   name: z.string().trim().min(1).max(120),
-  type: z.enum(['local', 's3', 'gdrive', 'ftp', 'sftp', 'webdav', 'smb']),
+  type: z.enum(Object.keys(TARGET_TYPE_TO_RCLONE) as [BackupTargetType, ...BackupTargetType[]]),
   /** rclone config INI — `target` adlı remote zorunlu. Write-only: yanıtta dönmez. */
   configIni: z.string().trim().min(10).max(20_000).optional(),
   retentionDaily: z.coerce.number().int().min(1).max(365).default(7),
@@ -60,10 +61,12 @@ async function assertTargetHostsAllowed(ini: string): Promise<void> {
   }
 }
 
-/** `[target]` remote adı zorunludur — worker rclone'u bu adla adresler. */
-function validateTargetIni(ini: string): void {
-  if (!/^\s*\[target\]\s*$/m.test(ini)) {
-    throw Object.assign(new Error('rclone config [target] remote adını içermeli'), { statusCode: 400 });
+/** INI'yi sıkı kurallarla doğrular (bkz. utils/rclone-ini.ts) ve tür etiketiyle eşleştirir. */
+function validateTargetIni(ini: string, type: BackupTargetType): void {
+  try {
+    validateRcloneIni(ini, type);
+  } catch (err) {
+    throw Object.assign(new Error((err as Error).message), { statusCode: 400 });
   }
 }
 
@@ -132,7 +135,7 @@ export const backupsRoutes: FastifyPluginAsyncZod = async (app) => {
       return reply.status(400).send({ success: false, error: t(request, 'backups.config_required') });
     }
     try {
-      validateTargetIni(body.configIni);
+      validateTargetIni(body.configIni, body.type);
       await assertTargetHostsAllowed(body.configIni);
     } catch (err) {
       return reply.status(400).send({ success: false, error: (err as Error).message });
@@ -176,12 +179,19 @@ export const backupsRoutes: FastifyPluginAsyncZod = async (app) => {
     let configEnc = existing.configEnc;
     if (body.configIni) {
       try {
-        validateTargetIni(body.configIni);
+        validateTargetIni(body.configIni, body.type);
         await assertTargetHostsAllowed(body.configIni);
       } catch (err) {
         return reply.status(400).send({ success: false, error: (err as Error).message });
       }
       configEnc = encrypt(body.configIni);
+    } else if (body.type !== existing.type) {
+      // Tür etiketi değişiyorsa mevcut INI yeni türle uyuşmalı (şifreleme kararı türe bağlı).
+      try {
+        validateTargetIni(decrypt(existing.configEnc), body.type);
+      } catch (err) {
+        return reply.status(400).send({ success: false, error: (err as Error).message });
+      }
     }
     await app.prisma.backupTarget.update({
       where: { id: existing.id },

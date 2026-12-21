@@ -131,3 +131,101 @@ function isoWeekKey(date) {
   const week = Math.ceil(((d - yearStart) / 86400000 + 1) / 7);
   return `${d.getUTCFullYear()}-W${String(week).padStart(2, '0')}`;
 }
+
+// ==================== HEDEF YAPILANDIRMASI DOĞRULAMA ====================
+// backend/src/utils/rclone-ini.ts ile BİREBİR aynı kurallar (backend kaydederken,
+// işçi her kullanımda doğrular). Biri değişirse diğeri de değişmelidir —
+// backend/tests/services/rclone-ini.test.ts iki kopyayı aynı vakalarla sınar.
+
+/** Panel tür etiketi → izinli rclone `type` değeri. */
+export const TARGET_TYPE_TO_RCLONE = {
+  local: 'local',
+  s3: 's3',
+  gdrive: 'drive',
+  ftp: 'ftp',
+  sftp: 'sftp',
+  webdav: 'webdav',
+  smb: 'smb',
+};
+
+/**
+ * Yerel komut çalıştıran ya da yerel dosya okuyan seçenekler:
+ * `bearer_token_command` (webdav), `password_command`, sftp `ssh` (harici ssh
+ * ikilisi + argümanlar), `*_file` (key_file, service_account_file …).
+ */
+const FORBIDDEN_KEY = /(^|_)command$|^ssh$|_file$|^exec$/i;
+
+/**
+ * Admin'in girdiği rclone INI'sini sıkı biçimde doğrular. Serbest INI eskiden
+ * yalnızca `[target]` varlığına bakılarak kabul ediliyordu: webdav
+ * `bearer_token_command = sh -c …` ile yedek konteynerinde (tüm .env ve
+ * CREDENTIALS_ENC_KEY erişimli) komut çalıştırılabiliyor, `alias`/`combine` ile
+ * SSRF denetimi atlanabiliyor, tür etiketi `local` yapılıp INI `s3` verilerek
+ * şifreleme zorunluluğu delinebiliyordu.
+ *
+ * Döner: rclone `type` değeri. Kural dışı her durumda hata fırlatır.
+ */
+export function validateRcloneIni(ini, declaredType) {
+  const lines = String(ini).split(/\r?\n/);
+  let section = null;
+  const sections = [];
+  const keys = new Map();
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line || line.startsWith('#') || line.startsWith(';')) continue;
+    const header = /^\[([^\]]+)\]$/.exec(line);
+    if (header) {
+      section = header[1].trim();
+      sections.push(section);
+      continue;
+    }
+    const kv = /^([A-Za-z0-9_-]+)\s*=\s*(.*)$/.exec(line);
+    if (!kv) throw new Error(`Geçersiz rclone yapılandırma satırı: ${line.slice(0, 60)}`);
+    if (section === null) throw new Error('rclone yapılandırması [target] bölümüyle başlamalı');
+    const key = kv[1].toLowerCase();
+    const value = kv[2].trim();
+    if (FORBIDDEN_KEY.test(key)) throw new Error(`İzin verilmeyen rclone seçeneği: ${key} (yerel komut/dosya erişimi)`);
+    if (keys.has(key)) throw new Error(`Tekrarlanan rclone seçeneği: ${key}`);
+    if (value.startsWith(':')) throw new Error(`Bağlantı dizesi (":…") değerleri kabul edilmez: ${key}`);
+    keys.set(key, value);
+  }
+  if (sections.length !== 1 || sections[0] !== 'target') {
+    throw new Error('rclone yapılandırması yalnızca tek bir [target] bölümü içermeli');
+  }
+  const rcloneType = (keys.get('type') ?? '').toLowerCase();
+  const allowed = Object.values(TARGET_TYPE_TO_RCLONE);
+  if (!allowed.includes(rcloneType)) {
+    throw new Error(`İzin verilmeyen rclone türü: ${rcloneType || '(yok)'} — izinli: ${allowed.join(', ')}`);
+  }
+  if (declaredType !== undefined && TARGET_TYPE_TO_RCLONE[declaredType] !== rcloneType) {
+    throw new Error(`Hedef türü (${declaredType}) ile rclone türü (${rcloneType}) uyuşmuyor`);
+  }
+  return rcloneType;
+}
+
+/**
+ * Hata metinlerinden bağlantı dizesi parolalarını ayıklar (pg_dump/psql/rclone
+ * hataları argv'yi içerebilir; bu metin panele ve admin e-postasına gider).
+ */
+export function scrubSecrets(message, secrets = []) {
+  let out = String(message).replace(/([a-z][a-z0-9+.-]*:\/\/[^:/@\s]*:)[^@\s]*@/gi, '$1***@');
+  for (const secret of secrets) {
+    if (secret && secret.length >= 4) out = out.split(secret).join('***');
+  }
+  return out;
+}
+
+/**
+ * postgresql:// adresini libpq bağlantı argümanlarına ve ortamına çevirir.
+ * Parola ARGV'de değil PGPASSWORD ortam değişkeninde taşınır (argv `ps` ile ve
+ * execFile hata mesajlarında görünür).
+ */
+export function pgConnection(databaseUrl, database) {
+  const url = new URL(databaseUrl);
+  const db = database ?? decodeURIComponent(url.pathname.replace(/^\//, ''));
+  const args = ['-h', url.hostname, '-p', url.port || '5432', '-U', decodeURIComponent(url.username), '-d', db];
+  const env = { PGPASSWORD: decodeURIComponent(url.password) };
+  const sslmode = url.searchParams.get('sslmode');
+  if (sslmode) env.PGSSLMODE = sslmode;
+  return { args, env, password: env.PGPASSWORD };
+}
