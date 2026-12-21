@@ -10,7 +10,8 @@ import { OAuth2Server } from 'oauth2-mock-server';
  */
 vi.mock('../../src/utils/net-guard.js', async (importOriginal) => {
   const original = await importOriginal<typeof import('../../src/utils/net-guard.js')>();
-  return { ...original, assertIntegrationHost: async () => undefined };
+  // guardedFetch denetimi lookup içinde yapar (isAllowedIntegrationAddress) — o da açılır.
+  return { ...original, assertIntegrationHost: async () => undefined, isAllowedIntegrationAddress: () => true };
 });
 
 let app: FastifyInstance;
