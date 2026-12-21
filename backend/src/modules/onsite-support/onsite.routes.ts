@@ -84,6 +84,14 @@ export const onsiteRoutes: FastifyPluginAsyncZod = async (app) => {
       return reply.status(403).send({ success: false, error: t(request, 'onsite.ticketForbidden') });
     }
 
+    // Lokasyon talebin şirketine ait olmalı. Doğrulanmadığında herhangi bir şirketin
+    // lokasyon kimliği verilebiliyordu; yanıt, takvim ve talep sahibine giden bildirim
+    // o lokasyonun adres/kat/IT odası/telefon bilgisini içeriyordu (şirketler arası sızıntı).
+    const location = await app.prisma.location.findUnique({ where: { id: body.locationId }, select: { companyId: true, isActive: true } });
+    if (!location || !location.isActive || location.companyId !== ticket.companyId) {
+      return reply.status(400).send({ success: false, error: t(request, 'onsite.invalidLocation') });
+    }
+
     const onsite = await app.prisma.onsiteSupport.create({
       data: {
         ticketId: body.ticketId,
