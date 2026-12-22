@@ -94,6 +94,7 @@ Bu dosyalara dokunuyorsan ekstra dikkat ve PR açıklamasında gerekçe:
 | `modules/tickets/public.routes.ts` | Kimlik doğrulaması olmayan yüzey. İç notlar buradan **asla** sızmamalı. |
 | `utils/crypto.ts`, `modules/credentials/` | Şifre kasası. Şifreleme formatını değiştirmek mevcut kayıtları **okunamaz** hale getirir. |
 | `modules/notes/` | `isInternal` filtresi. |
+| `services/audit-chain.ts`, `modules/auth/step-up.ts` | Denetim kaydının kurcalama kanıtı zinciri ve kasanın yeniden kimlik doğrulaması (v1.4). İkisi de `CREDENTIALS_ENC_KEY`'e ve Redis durumuna bağlı — testle kapat. |
 
 Güvenlik açığı bulduysan **issue açma** — [SECURITY.md](SECURITY.md)'deki yolu izle.
 
@@ -115,12 +116,15 @@ Repoya neyin girip girmeyeceği (secret, gerçek veri, PII, üretim görüntüs�
 
 ## Nereden başlamalı
 
-[Yol haritasındaki](docs/roadmap.tr.md) nispeten bağımsız işler (v1.4 adayları):
+[Yol haritasındaki](docs/roadmap.tr.md) nispeten bağımsız işler (v1.5 adayları — henüz
+hiçbiri zamanlanmadı):
 
 - **Durum geçiş workflow'u** — şirket başına izinli geçiş tanımı (bugün tüm geçişler
   serbesttir); v1.3 durum-sınıfı sözlük çalışmasıyla doğrudan eşleşir.
 - **Şirket kapsamlı sözlükler** — sözlük kayıtları bugün globaldir; şirket başına
   aktivasyon küçük bir model uzantısıdır.
+- **Denetim zinciri başının otomatik dış çapası** (ör. yedek hedefine yazma) — v1.4 özet
+  zincirinin bilinen sınırını kapatır (bkz. [docs/operations.tr.md](docs/operations.tr.md)).
 - **Test kapsamını genişlet** — özellikle kapsam/RBAC ve public yüzey senaryoları; mevcut
   örnekler `tests/routes/` altında.
 - **Erişilebilirlik ve UX** — Playwright/axe senaryolarını genişlet.

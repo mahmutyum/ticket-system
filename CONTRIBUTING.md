@@ -94,6 +94,7 @@ If you touch these files, take extra care and justify it in the PR description:
 | `modules/tickets/public.routes.ts` | The unauthenticated surface. Internal notes must **never** leak through here. |
 | `utils/crypto.ts`, `modules/credentials/` | The credential vault. Changing the encryption format makes existing records **unreadable**. |
 | `modules/notes/` | The `isInternal` filter. |
+| `services/audit-chain.ts`, `modules/auth/step-up.ts` | The audit log's tamper-evidence chain and the vault's re-authentication (v1.4). Both depend on `CREDENTIALS_ENC_KEY` and Redis state — cover them with tests. |
 
 If you found a security vulnerability, **do not open an issue** — follow the path in
 [SECURITY.md](SECURITY.md).
@@ -116,12 +117,16 @@ screenshots) and the pre-commit checklist: [docs/public-repo.md](docs/public-rep
 
 ## Where to start
 
-Relatively self-contained items from the [roadmap](docs/roadmap.md) (v1.4 candidates):
+Relatively self-contained items from the [roadmap](docs/roadmap.md) (v1.5 candidates — none is
+scheduled yet):
 
 - **Status transition workflow** — per-company allowed-transitions definition (today
   every transition is free); pairs with the v1.3 status-class dictionary work.
 - **Company-scoped dictionaries** — dictionary records are global today; per-company
   activation is a small model extension.
+- **Automatic external anchoring of the audit chain head** (e.g. written to a backup
+  target) — closes the known limit of the v1.4 hash chain (see
+  [docs/operations.md](docs/operations.md)).
 - **Expand test coverage** — especially scope/RBAC and public-surface scenarios; existing
   examples live under `tests/routes/`.
 - **Accessibility and UX** — extend the Playwright/axe scenarios.

@@ -9,7 +9,7 @@ Talep edenler için şifresiz public portal · IT ekibi için rollü yönetim pa
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 ![Stack](https://img.shields.io/badge/stack-Fastify%20%2B%20React%20%2B%20Postgres-blue)
 ![i18n](https://img.shields.io/badge/i18n-TR%20%2F%20EN-green)
-![Tests](https://img.shields.io/badge/tests-539%20passing-success)
+![Tests](https://img.shields.io/badge/tests-710%20passing-success)
 
 [🇬🇧 English](README.md) · 🇹🇷 **Türkçe**
 

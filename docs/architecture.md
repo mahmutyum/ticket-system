@@ -43,7 +43,7 @@ ticket-system/
 ├── nginx/                      # Optional internal proxy (--profile proxy)
 ├── backend/
 │   ├── prisma/
-│   │   ├── schema.prisma       # 34 models
+│   │   ├── schema.prisma       # 44 models
 │   │   ├── migrations/         # Versioned migrations
 │   │   └── seed.ts             # Demo data
 │   └── src/
@@ -69,28 +69,30 @@ ticket-system/
 
 ## Backend
 
-**Stack:** Fastify 5, TypeScript (ESM), Prisma 6, Zod, BullMQ, nodemailer.
+**Stack:** Fastify 5, TypeScript (ESM), Prisma 7 (driver adapter `@prisma/adapter-pg`), Zod 4, BullMQ 6, nodemailer.
 
 ### Startup sequence
 
 `server.ts`:
 1. `buildApp()` → Fastify instance (`app.ts`).
-2. Warms the ticket counter (`utils/ticket-number.ts`).
-3. Idempotently seeds the task and system (SLA, auto-close, merge, survey) email templates.
-4. BullMQ scheduler: SLA check every 5 min, auto-close every 15 min, incoming mail every
-   2 min.
-5. Workers start via side-effect import (`email`, `sms`, `sla-check` (+auto-close),
-   `mail-fetch`, `webhook`).
-6. Listens on `0.0.0.0:${PORT}`.
+2. Encrypts legacy plaintext public access tokens (v1.4 transition; idempotent, before
+   the server listens).
+3. Listens on `0.0.0.0:${PORT}`.
+4. Warms the ticket counter (`utils/ticket-number.ts`).
+5. Idempotently seeds the task and system (SLA, auto-close, merge, survey) email templates.
+6. Loads the dictionaries into memory (v1.3) and syncs the scheduled jobs from the
+   registry to BullMQ (v1.2). Workers start via side-effect import (`email`, `sms`,
+   `sla-check` (+auto-close), `mail-fetch`, `webhook`).
 
 Before this, `prisma migrate deploy` runs in the container (see `backend/Dockerfile` CMD).
 
 ### `app.ts` ordering
 
 `trustProxy` (`TRUST_PROXY`: hop count + every hop must be an internal-network address, or
-an IP/CIDR list — `utils/trust-proxy.ts`) → rate limit (global 100/min) → CORS
-(`config.APP_ORIGINS`) → helmet (including CSP) → cookie (signed with `JWT_SECRET`) →
-multipart → prisma/redis/auth plugins → attachment/logo routes (`/attachments/:id`,
+an IP/CIDR list — `utils/trust-proxy.ts`) → CORS (`config.APP_ORIGINS`) → helmet
+(including CSP) → cookie (signed with `JWT_SECRET`) → multipart → prisma/redis plugins →
+rate limit (global 100/min; the counters live in Redis since v1.4 — shared across replicas,
+they survive a restart) → auth plugin → attachment/logo routes (`/attachments/:id`,
 `/branding/:companyId/:file` — no static serving; see the note in `app.ts`) → **swagger
 `/docs`** → `/health` → module routes → global error handler (Turkish; hides 500 details in
 production).
@@ -105,7 +107,7 @@ win is the `default-src 'none'; sandbox` the `/attachments` endpoint sets on eac
 
 | Prefix | Responsibility |
 |---|---|
-| `/auth` | Staff JWT login/refresh/logout (login 5/min), public email lookup (10/5min) |
+| `/auth` | Staff JWT login/refresh/logout (login 5/min), MFA setup with recovery codes, step-up re-authentication (`/auth/staff/step-up`) (v1.4) |
 | `/companies` | Company CRUD, branding (`/branding/by-host`), company SMTP, logo |
 | `/locations` `/categories` `/custom-fields` | Company-scoped definitions; categories hierarchical + sortable |
 | `/tickets` | CRUD, bulk, search, attachments; `/notes` under the same prefix (public + internal) |
@@ -115,10 +117,10 @@ win is the `default-src 'none'; sandbox` the `/attachments` endpoint sets on eac
 | `/onsite-support` | Appointment CRUD + calendar |
 | `/notifications` | Notification list, retry, stats |
 | `/events` | SSE — staff, ticket, stats |
-| `/templates` | Email / SMS templates, canned responses |
+| `/templates` | Email / SMS templates, canned responses — writable by `admin` only (v1.4) |
 | `/reports` | Tickets, staff performance, category, SLA trend, CSV export |
 | `/tasks` | Task CRUD + comments |
-| `/credentials` | Credential vault — `admin` + `it_manager` (company-scoped; global records admin-only) |
+| `/credentials` | Credential vault — `admin` + `it_manager` (company-scoped; global records admin-only); reveal requires step-up (v1.4) |
 | `/companies/:id/sla`, `/holidays` | Company SLA settings, business-hours calendar, holidays, auto-close, survey |
 | `/companies/:id/mailbox` | Inbound mailbox (IMAP / M365 / Gmail OAuth) — admin only |
 | `/tickets/:id/merge` `/parent` `/watchers` `/asset` | Merge, parent/child, watchers (CC), asset link |
@@ -131,6 +133,7 @@ win is the `default-src 'none'; sandbox` the `/attachments` endpoint sets on eac
 | `/backups` | Backup targets — rclone definition (encrypted, write-only), connection test (v1.2) |
 | `/lookups` | "Sözlükler" (dictionaries) — staff view + public active entries; admin add/update/merge (v1.3) |
 | `/public/my-tickets` | "Taleplerim" (My tickets) — email-verified unified list (v1.3) |
+| `/audit-logs` | Audit log — list/filter, CSV export, chain verification — admin only (v1.4) |
 | `/metrics` | Prometheus (only with `METRICS_TOKEN`) |
 
 ### API contract
@@ -166,10 +169,23 @@ group → role/company sync and JIT rules live in `services/sso/resolve.ts`. Bro
 set the refresh cookie and return to `/staff/login?sso=ok`; the frontend obtains the
 session with the refresh flow (the access token is never written to the URL). Local
 password sign-in can be turned off via `system_settings.auth`; admins keep local sign-in
-for emergencies.
+for emergencies. An existing account is linked automatically only when the provider reports
+the e-mail as verified **and** the account is neither `admin` nor MFA-enabled; otherwise a
+one-time admin approval is needed (v1.4).
+
+**Second factor and step-up (v1.4):** TOTP is opt-in per account, with 10 single-use
+recovery codes stored only as hashes. An admin can require MFA **per role**; enforcement is
+server-side — any authenticated route answers `403 mfa_setup_required` until the account
+has set it up. Sensitive actions need a **fresh** authentication: revealing a vault password
+requires a sign-in or a step-up within the last 5 minutes (`POST /auth/staff/step-up` —
+TOTP for MFA accounts, the password otherwise), capped at 30 reveals per user per
+10 minutes. The login lockout is per IP, so a third party cannot lock an account for everyone.
 
 **Public — passwordless:** The requester provides an email; the ticket gets a nanoid
-`accessToken`. Whoever has the link has access.
+`accessToken`. Whoever has the link has access. Since v1.4 the token is **not stored in
+plaintext**: a SHA-256 hash serves lookups and an AES-256-GCM encrypted copy rebuilds the
+link in e-mails — a leaked database or backup yields no working links without
+`CREDENTIALS_ENC_KEY`.
 
 **Decorators** (`plugins/auth.ts`): `authenticate`, `authenticateOptional`,
 `requireRole(...roles)`.
@@ -214,27 +230,34 @@ company and render the scope meaningless.
 
 ## Data model
 
-34 models, 13 enums. Status, priority, role and type fields are **Prisma enums** — the
-valid set is enforced at the database level (previously they were plain `String` and
-protected only by Zod).
+44 models, 10 enums. Roles, notification and integration state are **Prisma enums** — the
+valid set is enforced at the database level. Since v1.3 the lists that used to be enums —
+ticket status, priority, task status, on-site support type/status and company type — live in
+**dictionary tables** managed from the panel (`/staff/dictionaries`). `StatusClass`
+(`new / active / waiting / resolved / closed`) deliberately stays in code as the behavior
+contract: SLA pausing keys off the `waiting` class, auto-close off the `resolved` class,
+escalation off the dictionary `weight` — a status added from the panel behaves correctly
+without a deploy.
 
-`config/constants.ts` is **derived** from these enums; no hand-maintained lists. Label
-dictionaries are typed `Record<Enum, string>`, so if you add a value to the schema and
-forget to write its label, `tsc` errors. Zod schemas are bound with `z.nativeEnum(...)`.
+`config/constants.ts` is **derived** from the remaining enums; no hand-maintained lists.
+Label dictionaries are typed `Record<Enum, string>`, so if you add a value to the schema and
+forget to write its label, `tsc` errors. Zod schemas are bound with `z.nativeEnum(...)` for
+the remaining enums; dictionary keys are validated against the cached ACTIVE key set
+(`zLookupKey`), and a lint rule bans behavioral dictionary-key literals in `src`.
 
 `Notification.channel` is deliberately `String` (it matches template slugs, and templates
-are managed from the DB). Making lists like status/priority/company type manageable from
-the panel is planned for v1.3 ([roadmap.md](roadmap.md)).
+are managed from the DB).
 
 **Multi-company:** `Company` → `Location`, `Category` (self-referencing hierarchy +
 category-based SLA minutes + auto-assignment), `CustomField`, `CompanySmtp` (1:1),
 `StaffCompany` (Staff ↔ Company M:N).
 
-**People:** `User` (requesters, passwordless) and `Staff` (`passwordHash`, `role`) are
-separate models.
+**People:** `User` (requesters, passwordless) and `Staff` (`passwordHash`, `role`, the
+encrypted MFA secret, recovery-code hashes and the SSO link) are separate models.
 
-**Core:** `Ticket` — unique `ticketNumber`, unique `accessToken` (public access), SLA
-fields; indexes on `status`/`companyId`/`assignedToId`/`createdByEmail`/`createdAt`.
+**Core:** `Ticket` — unique `ticketNumber`, `accessTokenHash` (unique, lookup) +
+`accessTokenEnc` (public access since v1.4), SLA fields; indexes on
+`status`/`companyId`/`assignedToId`/`createdByEmail`/`createdAt`.
 Related: `TicketCustomValue`, `TicketNote` (`isInternal`), `TicketHistory`, `Attachment`,
 `OnsiteSupport`, `Notification`, `TicketWatcher` (CC / staff watcher); on the ticket:
 `parentId` (single level), `mergedIntoId`, `assetId`, SLA pause/warning fields,
@@ -245,11 +268,17 @@ Related: `TicketCustomValue`, `TicketNote` (`isInternal`), `TicketHistory`, `Att
 Company SLA/business-hours/auto-close/survey settings live in the `Company.slaSettings`
 JSON (format: `utils/sla-settings.ts`).
 
+**Added later:** `ScheduledJob`, `ScheduledJobRun`, `BackupTarget` (v1.2); the six
+`*Dictionary` tables (v1.3), cached in memory and Redis by `services/lookups.ts`;
+`AuditChainState` (v1.4).
+
 **Templates:** `TicketTemplate`, `CannedResponse`, `EmailTemplate`, `SmsTemplate`.
 
 **Tasks:** `Task` → `TaskAssignee` (M:N), `TaskComment`.
 
-**Other:** `AuditLog`, `CredentialEntry` (`passwordEnc`, `notesEnc`).
+**Other:** `AuditLog` — since v1.4 it carries `seq`, `prevHash` and `hash`, the
+tamper-evidence chain (`services/audit-chain.ts`; the chain key is stored encrypted in
+`AuditChainState`) — and `CredentialEntry` (`passwordEnc`, `notesEnc`).
 
 Migrations are versioned under `prisma/migrations/`; `migrate deploy` runs at startup.
 `db push` is not used.
@@ -300,8 +329,10 @@ Channels: `/events/staff` (panel), `/events/ticket/:accessToken` (requester's st
 
 ⚠️ Because the browser `EventSource` API cannot send custom headers, the staff channel
 takes its identity **in a query parameter**: not a JWT but a 30-second single-use ticket
-obtained via `/events/ticket-grant` (`?ticket=`). Events: `ticket_created`,
-`ticket_updated`, `note_added`, `user_reply`, `sla_alert`.
+obtained via `/events/ticket-grant` (`?ticket=`). Since v1.4 the ticket is consumed
+atomically (a concurrent second connection cannot reuse it), connections are limited per
+client and ticket, and the role and active flag of an open staff connection are re-checked.
+Events: `ticket_created`, `ticket_updated`, `note_added`, `user_reply`, `sla_alert`.
 
 **If you use NPM, Websockets Support must be enabled on the proxy host**, otherwise SSE
 won't work.
@@ -310,7 +341,7 @@ won't work.
 
 ## Frontend
 
-**Stack:** React 18, Vite 6, TypeScript, TailwindCSS 3, TanStack Query 5, Zustand 5,
+**Stack:** React 19, Vite 8, TypeScript 5.9, TailwindCSS 4, TanStack Query 5, Zustand 5,
 axios, recharts, lucide-react, react-hot-toast. There is **no** component library —
 hand-written Tailwind.
 
@@ -336,7 +367,7 @@ the company's logo and theme color by host. `ThemeProvider` manages dark mode.
 | Custom fields in a separate table (not JSON) | Easier reporting and validation. |
 | One `routes.ts` per module | Small surface, easy to navigate. No controller/service layer. |
 | Frontend without build-time env | One image, every environment. Configuration is entirely runtime/backend-side. |
-| `trustProxy: TRUST_PROXY` (hop count; every hop internal/loopback or IP/CIDR) | Real client IP behind NPM/Coolify but with spoof protection — trusting the whole chain (`true`) would let rate limiting be bypassed with a single `X-Forwarded-For` header. |
+| `trustProxy: TRUST_PROXY` (hop count; every hop internal/loopback or IP/CIDR) | Real client IP behind NPM/Coolify but with spoof protection — trusting the whole chain (`true`) would let rate limiting be bypassed with a single `X-Forwarded-For` header. Since v1.4 the frontend nginx is the trust boundary: it **replaces** `X-Forwarded-For` with the address resolved from `REAL_IP_FROM`, and `TRUST_PROXY=1` is correct in every topology ([installation.md](installation.md)). |
 | No conflicts on appointments | Appointments aren't assigned to staff; parallel appointments are normal. |
 
 ---
@@ -348,6 +379,8 @@ the company's logo and theme color by host. `ThemeProvider` manages dark mode.
 - All input is validated with Zod.
 - API response: `{ success, data?, error? }`.
 - Turkish error messages and UI labels.
-- Status/priority/role constants in `config/constants.ts`.
+- Role constants live in `config/constants.ts`; status / priority / task-status keys and
+  labels come from the dictionary tables (v1.3) — behavioral literals are banned in `src` by
+  a lint rule.
 - `createAuditLog()` is called on admin/staff CRUD operations.
 - Frontend: one component per file, data fetching via TanStack Query.

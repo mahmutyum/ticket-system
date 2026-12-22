@@ -317,10 +317,13 @@ identical to `0_init`:
 
 ```bash
 docker compose exec backend npx prisma migrate diff \
-  --from-url "$DATABASE_URL" \
-  --to-schema-datamodel prisma/schema.prisma \
+  --from-config-datasource \
+  --to-schema prisma/schema.prisma \
   --script
 ```
+
+(Prisma 7 syntax, required since v1.3.2 — the older `--from-url` / `--to-schema-datamodel`
+options no longer exist. The datasource is read from `backend/prisma.config.ts`.)
 
 **2. If the output is empty**, mark `0_init` as applied (runs no SQL, only records it):
 

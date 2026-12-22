@@ -312,10 +312,13 @@ birebir aynıdır:
 
 ```bash
 docker compose exec backend npx prisma migrate diff \
-  --from-url "$DATABASE_URL" \
-  --to-schema-datamodel prisma/schema.prisma \
+  --from-config-datasource \
+  --to-schema prisma/schema.prisma \
   --script
 ```
+
+(Prisma 7 sözdizimi, v1.3.2'den beri zorunlu — eski `--from-url` / `--to-schema-datamodel`
+seçenekleri artık yok. Veri kaynağı `backend/prisma.config.ts` dosyasından okunur.)
 
 **2. Çıktı boşsa** `0_init`'i uygulanmış olarak işaretle (SQL çalıştırmaz, sadece kaydeder):
 
