@@ -7,7 +7,7 @@
 # güncel Alpine'da postgresql16-client paketi yok. Eskiden taban imaj bu yüzden
 # alpine3.22'ye sabitliydi; o dal artık yeni Node sürümü almıyor ve imaj
 # düzeltilmiş açıklarla kalıyordu (v1.4 Grype taraması).
-FROM postgres:16-alpine AS pgclient
+FROM postgres:19-alpine AS pgclient
 
 # rclone ve age Go ikilileridir; Alpine paketleri, Go'nun güvenlik sürümlerinden sonra
 # yeniden derlenene kadar açık bir standart kütüphaneyle kalır (v1.4 Grype taraması).
